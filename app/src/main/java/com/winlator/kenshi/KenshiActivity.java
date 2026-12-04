@@ -247,12 +247,16 @@ public class KenshiActivity extends AppCompatActivity {
         tvDir.setText(dir);
         File exe = KenshiSetup.findKenshiExe(dir);
         if (exe == null) {
-            tvStatus.setText("✗ kenshi_x64.exe non trovato in questa cartella");
+            StringBuilder found = new StringBuilder();
+            for (File f : KenshiSetup.listExes(dir)) found.append(found.length() > 0 ? ", " : "").append(f.getName());
+            tvStatus.setText("✗ Eseguibile di Kenshi (kenshi_x64.exe / kenshi_GOG_x64.exe) non trovato" +
+                (found.length() > 0 ? "\n.exe presenti: " + found : "\nNessun .exe in questa cartella: hai scelto la cartella giusta?"));
             tvStatus.setTextColor(getColor(R.color.kenshi_warn));
             return;
         }
         StringBuilder sb = new StringBuilder("✓ Kenshi trovato");
-        sb.append(KenshiCfg.find(new File(dir)) != null ? " · kenshi.cfg presente" : " · kenshi.cfg assente: avvia prima il launcher originale");
+        sb.append(" (").append(exe.getName()).append(")");
+        sb.append(KenshiCfg.find(new File(dir)) != null ? " · kenshi.cfg presente" : " · kenshi.cfg non ancora creato (verrà creato al primo avvio del gioco)");
         if (KenshiSetup.looksLikeSteamCopy(dir)) sb.append("\n⚠ Copia Steam: senza client Steam potrebbe non avviarsi. La versione GOG funziona senza DRM.");
         tvStatus.setText(sb.toString());
         tvStatus.setTextColor(getColor(R.color.kenshi_ok));
@@ -301,7 +305,7 @@ public class KenshiActivity extends AppCompatActivity {
         settings.setKenshiDir(path);
         updateFolderStatus();
         if (KenshiSetup.findKenshiExe(path) == null) {
-            AppUtils.showToast(this, "kenshi_x64.exe non trovato in " + path);
+            AppUtils.showToast(this, "Eseguibile di Kenshi non trovato in " + path);
         }
     }
 
@@ -310,11 +314,38 @@ public class KenshiActivity extends AppCompatActivity {
     private void launch(boolean originalLauncher) {
         saveSettingsFromViews();
         String dir = settings.getKenshiDir();
-        File exe = originalLauncher ? KenshiSetup.findOriginalLauncher(dir) : KenshiSetup.findKenshiExe(dir);
-        if (exe == null) {
-            AppUtils.showToast(this, originalLauncher ? "Launcher originale non trovato" : "Seleziona prima una cartella valida di Kenshi");
+        if (originalLauncher) {
+            chooseExeAndLaunch(dir);
             return;
         }
+        File exe = KenshiSetup.findKenshiExe(dir);
+        if (exe == null) {
+            AppUtils.showToast(this, "Seleziona prima una cartella valida di Kenshi");
+            return;
+        }
+        launchExe(exe, false);
+    }
+
+    /**
+     * Kenshi may not ship a separate launcher .exe: its options dialog can be part of the game
+     * executable. So let the user pick which .exe of the install folder to run.
+     */
+    private void chooseExeAndLaunch(String dir) {
+        final java.util.ArrayList<File> exes = KenshiSetup.listExes(dir);
+        if (exes.isEmpty()) {
+            AppUtils.showToast(this, "Nessun file .exe nella cartella selezionata");
+            return;
+        }
+        String[] names = new String[exes.size()];
+        for (int i = 0; i < names.length; i++) names[i] = exes.get(i).getName();
+        new AlertDialog.Builder(this)
+            .setTitle("Quale eseguibile avviare?")
+            .setItems(names, (d, which) -> launchExe(exes.get(which), true))
+            .setNegativeButton(android.R.string.cancel, null)
+            .show();
+    }
+
+    private void launchExe(File exe, boolean originalLauncher) {
         if (!systemReady) {
             AppUtils.showToast(this, "Installazione dei file di sistema in corso…");
             prepareSystem();

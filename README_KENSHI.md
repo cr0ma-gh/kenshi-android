@@ -15,7 +15,7 @@ la tua installazione di Kenshi.
 2. Installa `Kenshi.apk`, apri l'app e concedi il permesso di accesso alla memoria.
 3. Attendi l'installazione dei file di sistema (Wine + Box64, solo al primo avvio).
 4. **Scegli cartella** → seleziona la cartella di Kenshi (oppure **Percorso manuale**).
-5. Se `kenshi.cfg` non esiste ancora, premi **Avvia il launcher originale** una volta e salva le opzioni.
+5. Se nella cartella c'è un launcher separato e vuoi usarlo, premi **Avvia un altro .exe della cartella** e sceglilo dall'elenco. Se non c'è, va bene così: le opzioni si impostano dentro il gioco.
 6. Premi **GIOCA**.
 
 ## Cosa fa per ridurre il lag

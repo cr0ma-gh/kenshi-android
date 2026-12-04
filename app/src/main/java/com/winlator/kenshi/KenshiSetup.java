@@ -69,20 +69,35 @@ public abstract class KenshiSetup {
         return null;
     }
 
+    /** kenshi_x64.exe (Steam/standalone) or kenshi_GOG_x64.exe (GOG) or any kenshi*x64*.exe. */
     public static File findKenshiExe(String dir) {
         if (dir == null || dir.isEmpty()) return null;
-        return findFileIgnoreCase(new File(dir), KENSHI_EXE);
-    }
-
-    /** The original Kenshi launcher (sets up kenshi.cfg the first time). */
-    public static File findOriginalLauncher(String dir) {
-        File[] files = dir != null ? new File(dir).listFiles() : null;
-        if (files == null) return null;
-        for (File f : files) {
+        File exe = findFileIgnoreCase(new File(dir), KENSHI_EXE);
+        if (exe != null) return exe;
+        exe = findFileIgnoreCase(new File(dir), "kenshi_GOG_x64.exe");
+        if (exe != null) return exe;
+        for (File f : listExes(dir)) {
             String n = f.getName().toLowerCase(Locale.ENGLISH);
-            if (n.endsWith(".exe") && n.contains("launcher")) return f;
+            if (n.startsWith("kenshi") && n.contains("x64")) return f;
         }
         return null;
+    }
+
+    /** All .exe files in the install folder, launcher-like ones first. */
+    public static ArrayList<File> listExes(String dir) {
+        ArrayList<File> result = new ArrayList<>();
+        File[] files = dir != null && !dir.isEmpty() ? new File(dir).listFiles() : null;
+        if (files == null) return result;
+        for (File f : files) {
+            if (f.isFile() && f.getName().toLowerCase(Locale.ENGLISH).endsWith(".exe")) result.add(f);
+        }
+        result.sort((a, b) -> {
+            boolean la = a.getName().toLowerCase(Locale.ENGLISH).contains("launcher");
+            boolean lb = b.getName().toLowerCase(Locale.ENGLISH).contains("launcher");
+            if (la != lb) return la ? -1 : 1;
+            return a.getName().compareToIgnoreCase(b.getName());
+        });
+        return result;
     }
 
     public static boolean looksLikeSteamCopy(String dir) {

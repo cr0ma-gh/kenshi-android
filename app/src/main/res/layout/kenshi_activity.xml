@@ -80,7 +80,7 @@
             style="@style/KenshiButton"
             android:layout_width="match_parent"
             android:layout_marginTop="6dp"
-            android:text="Avvia il launcher originale di Kenshi (primo avvio / opzioni)" />
+            android:text="Avvia un altro .exe della cartella (launcher / opzioni)" />
 
         <!-- graphics -->
         <LinearLayout style="@style/KenshiCard">
