@@ -46,6 +46,13 @@ una copia "ombra" in memoria interna: copia solo `.exe`/`.dll` (poche centinaia 
 salvataggi e mod restano nella tua cartella e sono solo collegati. Dal secondo avvio la copia è
 incrementale (solo i file cambiati).
 
+**Caricamenti:** ogni accesso alla memoria condivisa passa dal filtro FUSE di Android, e Wine per ogni file
+aperto rilegge la cartella (ricerca senza maiuscole/minuscole): con le decine di migliaia di file di Kenshi
+il caricamento diventa lentissimo. Per questo, al primo GIOCA l'app propone di copiare anche la cartella
+`data` (gli asset del gioco) in memoria interna: la copia si fa una volta sola, i salvataggi (`save`) e i
+file di configurazione restano nella tua cartella. Si disattiva da *Prestazioni → Copia i dati di gioco*
+(lo spazio viene liberato) e si riallinea da *Manutenzione* dopo un aggiornamento del gioco.
+
 Nella copia ombra viene aggiunto anche il runtime **MFC di Visual C++ 2010** (`mfc100u.dll` ecc., dal
 redistributable ufficiale Microsoft x64 SP1): `kenshi_x64.exe` lo richiede ma il componente `vcrun2010` di
 Winlator non lo contiene, e senza di esso Wine chiude il gioco dopo pochi secondi

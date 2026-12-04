@@ -48,7 +48,7 @@ public class KenshiActivity extends AppCompatActivity {
 
     private TextView tvDir, tvStatus, tvBigCores;
     private Spinner sResolution, sRenderer, sDXVK, sFps, sHud, sBox64, sAudio;
-    private Switch swForceFullscreen, swPatchCfg, swBigCores, swDynaCache, swShowOverlay, swDebugLog;
+    private Switch swForceFullscreen, swPatchCfg, swBigCores, swDynaCache, swShowOverlay, swDebugLog, swCopyData;
     private SeekBar sbOpacity, sbScale;
     private EditText etExtraEnv;
 
@@ -189,6 +189,7 @@ public class KenshiActivity extends AppCompatActivity {
         swDynaCache = findViewById(R.id.SWDynaCache);
         swShowOverlay = findViewById(R.id.SWShowOverlay);
         swDebugLog = findViewById(R.id.SWDebugLog);
+        swCopyData = findViewById(R.id.SWCopyData);
         sbOpacity = findViewById(R.id.SBOpacity);
         sbScale = findViewById(R.id.SBScale);
         etExtraEnv = findViewById(R.id.ETExtraEnv);
@@ -202,6 +203,10 @@ public class KenshiActivity extends AppCompatActivity {
         ((Button)findViewById(R.id.BTRestoreCfg)).setOnClickListener(v -> {
             boolean ok = KenshiCfg.restoreBackup(KenshiMirror.getMirrorDir(this)) | KenshiCfg.restoreBackup(new File(settings.getKenshiDir()));
             AppUtils.showToast(this, ok ? "kenshi.cfg ripristinato" : "Nessun backup trovato");
+        });
+        ((Button)findViewById(R.id.BTRecopyData)).setOnClickListener(v -> {
+            KenshiMirror.invalidateDataCopy(this);
+            AppUtils.showToast(this, "Al prossimo GIOCA i dati copiati verranno riallineati alla cartella di Kenshi");
         });
         ((Button)findViewById(R.id.BTResetPrefix)).setOnClickListener(v -> resetPrefix());
         ((Button)findViewById(R.id.BTReinstall)).setOnClickListener(v -> new AlertDialog.Builder(this)
@@ -230,6 +235,7 @@ public class KenshiActivity extends AppCompatActivity {
         swDynaCache.setChecked(settings.isDynaCache());
         swShowOverlay.setChecked(settings.isShowOverlay());
         swDebugLog.setChecked(settings.isDebugLog());
+        swCopyData.setChecked(settings.isCopyData());
         sbOpacity.setProgress((int)(settings.getOverlayOpacity() * 100) - 10);
         sbScale.setProgress((int)((settings.getOverlayScale() - 0.6f) * 100));
         etExtraEnv.setText(settings.getExtraEnvVars());
@@ -249,6 +255,7 @@ public class KenshiActivity extends AppCompatActivity {
         settings.setDynaCache(swDynaCache.isChecked());
         settings.setShowOverlay(swShowOverlay.isChecked());
         settings.setDebugLog(swDebugLog.isChecked());
+        settings.setCopyData(swCopyData.isChecked());
         settings.setOverlayOpacity((sbOpacity.getProgress() + 10) / 100f);
         settings.setOverlayScale(0.6f + sbScale.getProgress() / 100f);
         settings.setExtraEnvVars(etExtraEnv.getText().toString());
@@ -379,13 +386,52 @@ public class KenshiActivity extends AppCompatActivity {
             dialog.setText("Preparazione dei file di gioco…");
             dialog.setProgressText("");
             Executors.newSingleThreadExecutor().execute(() -> {
-                File gameDir = KenshiMirror.sync(this, srcDir, (name, copied) ->
-                    runOnUiThread(() -> {
-                        dialog.setText("Copia " + name);
-                        dialog.setProgressText(String.valueOf(copied + 1));
-                    }));
+                File gameDir = KenshiMirror.sync(this, srcDir, new KenshiMirror.ProgressListener() {
+                    @Override
+                    public void onProgress(String fileName, int copied) {
+                        runOnUiThread(() -> {
+                            dialog.setText("Copia " + fileName);
+                            dialog.setProgressText(String.valueOf(copied + 1));
+                        });
+                    }
+
+                    @Override
+                    public void onDataProgress(long copiedBytes, long totalBytes) {
+                        runOnUiThread(() -> {
+                            dialog.setText("Copia dei dati di gioco in memoria interna (solo la prima volta)…");
+                            dialog.setProgress(totalBytes > 0 ? (int)(copiedBytes * 100 / totalBytes) : 0);
+                            dialog.setProgressText(String.format(java.util.Locale.ITALIAN, "%.2f / %.2f GB", copiedBytes / 1e9, totalBytes / 1e9));
+                        });
+                    }
+
+                    @Override
+                    public boolean confirmDataCopy(long totalBytes, long freeBytes) {
+                        final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+                        final boolean[] answer = {false};
+                        runOnUiThread(() -> new AlertDialog.Builder(KenshiActivity.this)
+                            .setTitle("Caricamenti più veloci")
+                            .setMessage(String.format(java.util.Locale.ITALIAN,
+                                "Dalla memoria condivisa Kenshi carica molto lentamente (Android filtra ogni accesso ai file).\n\n" +
+                                "Copio la cartella \"data\" del gioco (%.1f GB) nella memoria interna dell'app? Spazio libero: %.1f GB. " +
+                                "La copia si fa una volta sola; i salvataggi restano nella tua cartella.",
+                                totalBytes / 1e9, freeBytes / 1e9))
+                            .setPositiveButton("Copia", (d, w) -> answer[0] = true)
+                            .setNegativeButton("No, lascia collegati", (d, w) -> {
+                                settings.setCopyData(false);
+                                swCopyData.setChecked(false);
+                            })
+                            .setOnDismissListener(d -> latch.countDown())
+                            .show());
+                        try {
+                            latch.await();
+                        }
+                        catch (InterruptedException e) {}
+                        return answer[0];
+                    }
+                }, settings.isCopyData());
                 runOnUiThread(() -> {
                     dialog.close();
+                    if (KenshiMirror.lastDataMessage != null) AppUtils.showToast(this, KenshiMirror.lastDataMessage);
                     if (gameDir == null) {
                         AppUtils.showToast(this, "Impossibile preparare i file di gioco (spazio libero?)");
                         return;

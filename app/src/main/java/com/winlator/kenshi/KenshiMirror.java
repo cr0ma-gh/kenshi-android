@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Locale;
 
@@ -28,7 +29,24 @@ public abstract class KenshiMirror {
 
     public interface ProgressListener {
         void onProgress(String fileName, int copied);
+
+        /** Progress of the copy of the "data" folder. */
+        default void onDataProgress(long copiedBytes, long totalBytes) {}
+
+        /**
+         * Called (on the sync thread) before the first full copy of the "data" folder:
+         * return true to copy, false to keep the folder linked.
+         */
+        default boolean confirmDataCopy(long totalBytes, long freeBytes) { return true; }
     }
+
+    /** Name of the game assets folder that can be copied whole into private storage. */
+    private static final String DATA_DIR = "data";
+    private static final String DATA_MARKER = ".data_copied";
+    private static final long FREE_SPACE_MARGIN = 1024L * 1024 * 1024;
+
+    /** Result message of the last data copy (for a toast), or null. */
+    public static String lastDataMessage = null;
 
     public static File getMirrorDir(Context context) {
         return new File(context.getFilesDir(), "kenshi_game");
@@ -42,6 +60,17 @@ public abstract class KenshiMirror {
 
     /** Returns the mirror directory, or null on failure. */
     public static File sync(Context context, File srcDir, ProgressListener listener) {
+        return sync(context, srcDir, listener, false);
+    }
+
+    /**
+     * @param copyData also copy the whole "data" folder (game assets) instead of linking it.
+     *     Shared storage goes through Android's FUSE daemon: every directory scan Wine makes
+     *     for case-insensitive lookups is very slow there, and Kenshi opens tens of thousands
+     *     of files while loading. In private storage the same loading is much faster.
+     */
+    public static File sync(Context context, File srcDir, ProgressListener listener, boolean copyData) {
+        lastDataMessage = null;
         File dstDir = getMirrorDir(context);
         try {
             File marker = new File(dstDir, ".kenshi_source");
@@ -54,7 +83,10 @@ public abstract class KenshiMirror {
 
             HashMap<File, Boolean> cache = new HashMap<>();
             int[] copied = {0};
-            syncDir(srcDir, dstDir, cache, listener, copied);
+            File srcData = KenshiSetup.findFileIgnoreCase(srcDir, DATA_DIR);
+            boolean dataCopied = srcData != null && srcData.isDirectory() && syncDataFolder(dstDir, srcData, listener, copyData);
+            if (dataCopied) cache.put(srcData, Boolean.TRUE); // never replace the copied folder with a link
+            syncDir(srcDir, dstDir, cache, listener, copied, dataCopied ? srcData.getName() : null);
             installRuntimeDlls(context, dstDir, listener);
             return dstDir;
         }
@@ -102,6 +134,112 @@ public abstract class KenshiMirror {
         }
     }
 
+    /**
+     * Copies (or, with copyData false, un-copies) the "data" folder. The copy is done once and
+     * marked complete; later launches don't rescan the shared storage (slow over FUSE).
+     * Returns true if the mirror holds a complete real copy of the folder.
+     */
+    private static boolean syncDataFolder(File dstDir, File srcData, ProgressListener listener, boolean copyData) throws IOException {
+        File dstData = new File(dstDir, srcData.getName());
+        File marker = new File(dstDir, DATA_MARKER);
+        boolean isRealDir = dstData.isDirectory() && !Files.isSymbolicLink(dstData.toPath());
+
+        File copying = new File(dstDir, DATA_MARKER + ".partial");
+        if (!copyData) {
+            if (isRealDir && (marker.isFile() || copying.isFile())) {
+                // free the space taken by a previous copy; syncDir() recreates the link
+                deleteRecursive(dstData);
+                marker.delete();
+                copying.delete();
+            }
+            return false;
+        }
+        if (marker.isFile() && isRealDir) return true;
+
+        ArrayList<File> files = new ArrayList<>();
+        long total = listFiles(srcData, files);
+        long free = dstDir.getUsableSpace();
+        long alreadyCopied = isRealDir ? sizeOf(dstData) : 0;
+        if (total - alreadyCopied + FREE_SPACE_MARGIN > free) {
+            lastDataMessage = String.format(Locale.ITALIAN, "Spazio insufficiente per copiare i dati di gioco (%.1f GB, liberi %.1f GB): restano collegati, caricamenti lenti", total / 1e9, free / 1e9);
+            if (isRealDir && copying.isFile()) { // never leave a half copy in place of the real folder
+                deleteRecursive(dstData);
+                copying.delete();
+            }
+            return false;
+        }
+        if (!isRealDir && listener != null && !listener.confirmDataCopy(total, free)) return false;
+
+        if (Files.isSymbolicLink(dstData.toPath())) Files.delete(dstData.toPath());
+        Files.write(copying.toPath(), new byte[0]);
+        Path srcRoot = srcData.toPath();
+        Path dstRoot = dstData.toPath();
+        long done = 0;
+        long lastReport = 0;
+        for (File f : files) {
+            Path rel = srcRoot.relativize(f.toPath());
+            File d = dstRoot.resolve(rel).toFile();
+            if (f.isDirectory()) {
+                if (!d.isDirectory() && !d.mkdirs()) throw new IOException("mkdir " + d);
+                continue;
+            }
+            File parent = d.getParentFile();
+            if (parent != null && !parent.isDirectory()) parent.mkdirs();
+            long size = f.length();
+            if (!d.isFile() || d.length() != size) {
+                Path tmp = new File(d.getPath() + ".part").toPath();
+                Files.copy(f.toPath(), tmp, StandardCopyOption.REPLACE_EXISTING);
+                Files.move(tmp, d.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                d.setLastModified(f.lastModified());
+            }
+            done += size;
+            if (listener != null && (done - lastReport > 16L * 1024 * 1024 || done == total)) {
+                listener.onDataProgress(done, total);
+                lastReport = done;
+            }
+        }
+        Files.write(marker.toPath(), String.valueOf(total).getBytes());
+        copying.delete();
+        lastDataMessage = String.format(Locale.ITALIAN, "Dati di gioco copiati in memoria interna (%.1f GB)", total / 1e9);
+        return true;
+    }
+
+    /** Collects all files and folders below dir (folders before their content); returns the total size. */
+    private static long listFiles(File dir, ArrayList<File> out) {
+        long total = 0;
+        File[] files = dir.listFiles();
+        if (files == null) return 0;
+        for (File f : files) {
+            out.add(f);
+            total += f.isDirectory() ? listFiles(f, out) : f.length();
+        }
+        return total;
+    }
+
+    private static long sizeOf(File dir) {
+        long total = 0;
+        File[] files = dir.listFiles();
+        if (files == null) return 0;
+        for (File f : files) total += Files.isSymbolicLink(f.toPath()) ? 0 : (f.isDirectory() ? sizeOf(f) : f.length());
+        return total;
+    }
+
+    /** True if the mirror holds a complete copy of the game data folder. */
+    public static boolean isDataCopied(Context context) {
+        return new File(getMirrorDir(context), DATA_MARKER).isFile();
+    }
+
+    /** Forces the next launch to re-check the copied data against the install folder. */
+    public static void invalidateDataCopy(Context context) {
+        File mirror = getMirrorDir(context);
+        if (new File(mirror, DATA_MARKER).delete()) {
+            try {
+                Files.write(new File(mirror, DATA_MARKER + ".partial").toPath(), new byte[0]);
+            }
+            catch (IOException e) {}
+        }
+    }
+
     private static boolean containsBinaries(File dir, HashMap<File, Boolean> cache) {
         Boolean cached = cache.get(dir);
         if (cached != null) return cached;
@@ -120,10 +258,15 @@ public abstract class KenshiMirror {
     }
 
     private static void syncDir(File src, File dst, HashMap<File, Boolean> cache, ProgressListener listener, int[] copied) throws IOException {
+        syncDir(src, dst, cache, listener, copied, null);
+    }
+
+    private static void syncDir(File src, File dst, HashMap<File, Boolean> cache, ProgressListener listener, int[] copied, String skipName) throws IOException {
         File[] files = src.listFiles();
         if (files == null) return;
 
         for (File s : files) {
+            if (skipName != null && s.getName().equals(skipName)) continue;
             File d = new File(dst, s.getName());
             Path dPath = d.toPath();
             boolean dIsLink = Files.isSymbolicLink(dPath);

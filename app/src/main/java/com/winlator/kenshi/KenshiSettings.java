@@ -86,6 +86,10 @@ public class KenshiSettings {
     public float getOverlayScale() { return prefs.getFloat("overlay_scale", 1.0f); }
     public void setOverlayScale(float v) { prefs.edit().putFloat("overlay_scale", v).apply(); }
 
+    /** Copy the "data" folder into private storage (much faster loading than shared storage). */
+    public boolean isCopyData() { return bool("copy_data", true); }
+    public void setCopyData(boolean v) { put("copy_data", v); }
+
     public boolean isDebugLog() { return bool("debug_log", false); }
     public void setDebugLog(boolean v) { put("debug_log", v); }
 
