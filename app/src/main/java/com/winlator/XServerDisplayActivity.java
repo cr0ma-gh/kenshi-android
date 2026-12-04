@@ -174,6 +174,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         kenshiMode = getIntent().getBooleanExtra("kenshi_mode", false);
         if (kenshiMode) {
             kenshiSettings = new KenshiSettings(this);
+            if (kenshiSettings.isDebugLog()) com.winlator.kenshi.KenshiDiagnostics.start();
             menu.findItem(R.id.menu_item_input_controls).setTitle("Overlay touch on/off");
             menu.findItem(R.id.menu_item_magnifier).setVisible(false);
             menu.findItem(R.id.menu_item_pip_mode).setVisible(false);
@@ -350,7 +351,16 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     }
 
     @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+        ((android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mi);
+        com.winlator.kenshi.KenshiDiagnostics.event("onTrimMemory level " + level + ", free RAM " + (mi.availMem >> 20) + " MB / " + (mi.totalMem >> 20) + " MB, low=" + mi.lowMemory);
+    }
+
+    @Override
     protected void onDestroy() {
+        com.winlator.kenshi.KenshiDiagnostics.event("activity destroyed (finishing=" + isFinishing() + ")");
         affinityHandler.removeCallbacksAndMessages(null);
         winHandler.stop();
         if (environment != null) environment.stopEnvironmentComponents();
@@ -433,6 +443,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 showTouchpadHelpDialog();
                 break;
             case R.id.menu_item_exit:
+                com.winlator.kenshi.KenshiDiagnostics.event("user pressed Exit in the menu");
                 exit();
                 break;
         }
@@ -450,6 +461,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         Intent intent = getIntent();
         affinityHandler.removeCallbacksAndMessages(null);
         if (kenshiMode) {
+            com.winlator.kenshi.KenshiDiagnostics.event("exit -> back to launcher");
+            com.winlator.kenshi.KenshiDiagnostics.stop();
             AppUtils.restartApplication(this);
         }
         else if (intent.hasExtra("exec_path")) {
@@ -576,7 +589,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         }
 
         guestProgramLauncherComponent.setEnvVars(envVars);
-        guestProgramLauncherComponent.setTerminationCallback((status) -> exit());
+        guestProgramLauncherComponent.setTerminationCallback((status) -> {
+            com.winlator.kenshi.KenshiDiagnostics.event("Wine terminated, status " + status);
+            exit();
+        });
         environment.addComponent(guestProgramLauncherComponent);
 
         if (isGenerateWineprefix()) {
