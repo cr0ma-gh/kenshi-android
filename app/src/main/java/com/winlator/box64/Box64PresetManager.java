@@ -57,6 +57,21 @@ public abstract class Box64PresetManager {
             envVars.put("BOX64_DYNAREC_NATIVEFLAGS", "0");
             envVars.put("BOX64_DYNAREC_WEAKBARRIER", "2");
         }
+        else if (id.equals("KENSHI_TURBO")) {
+            // Performance + no flag safety on CALL/RET and "dirty" blocks: faster, may crash
+            envVars.put("BOX64_DYNAREC_SAFEFLAGS", "0");
+            envVars.put("BOX64_DYNAREC_DIRTY", "1");
+            envVars.put("BOX64_DYNAREC_FASTNAN", "1");
+            envVars.put("BOX64_DYNAREC_FASTROUND", "1");
+            envVars.put("BOX64_DYNAREC_X87DOUBLE", "0");
+            envVars.put("BOX64_DYNAREC_BIGBLOCK", "3");
+            envVars.put("BOX64_DYNAREC_STRONGMEM", "0");
+            envVars.put("BOX64_DYNAREC_FORWARD", "1024");
+            envVars.put("BOX64_DYNAREC_CALLRET", "1");
+            envVars.put("BOX64_DYNAREC_WAIT", "1");
+            envVars.put("BOX64_DYNAREC_NATIVEFLAGS", "1");
+            envVars.put("BOX64_DYNAREC_WEAKBARRIER", "2");
+        }
         else if (id.equals(Box64Preset.PERFORMANCE)) {
             envVars.put("BOX64_DYNAREC_SAFEFLAGS", "1");
             envVars.put("BOX64_DYNAREC_FASTNAN", "1");

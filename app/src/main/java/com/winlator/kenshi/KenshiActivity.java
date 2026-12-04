@@ -62,7 +62,7 @@ public class KenshiActivity extends AppCompatActivity {
     private static final String[] DXVK_LABELS = {"Auto", "2.4.1", "1.10.3 (più compatibile)"};
     private static final String[] FPS_LABELS = {"30 (consigliato: meno calore e lag stabile)", "Nessun limite", "20", "25", "40", "60"};
     private static final String[] HUD_LABELS = {"Nessuno", "FPS", "Completo (FPS + GPU)"};
-    private static final String[] BOX64_LABELS = {"Performance (più veloce)", "Intermedio", "Conservativo", "Stabilità (se crasha)"};
+    private static final String[] BOX64_LABELS = {"Performance (consigliato)", "Turbo (sperimentale, può crashare)", "Intermedio", "Conservativo", "Stabilità (se crasha)"};
     private static final String[] AUDIO_LABELS = {"ALSA (bassa latenza)", "PulseAudio"};
 
     @Override

@@ -19,7 +19,7 @@ public class KenshiSettings {
     public static final String DXVK_AUTO = "auto";
     public static final String[] DXVK_VERSIONS = {DXVK_AUTO, "2.4.1", "1.10.3"};
 
-    public static final String[] BOX64_PRESETS = {"PERFORMANCE", "INTERMEDIATE", "CONSERVATIVE", "STABILITY"};
+    public static final String[] BOX64_PRESETS = {"PERFORMANCE", "KENSHI_TURBO", "INTERMEDIATE", "CONSERVATIVE", "STABILITY"};
     public static final String[] AUDIO_DRIVERS = {"alsa", "pulseaudio"};
     public static final String[] HUD_MODES = {"0", "1", "2"}; // disabled, simple, full
 
