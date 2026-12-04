@@ -259,11 +259,25 @@ public abstract class KenshiSetup {
         container.saveData();
 
         applyDebugLog(context, settings.isDebugLog());
+        applyBackground(context, settings.isKeepInBackground());
 
         if (settings.isPatchKenshiCfg()) {
             String[] res = settings.getResolution().split("x");
             KenshiCfg.patch(gameDir, Integer.parseInt(res[0]), Integer.parseInt(res[1]));
         }
+    }
+
+    /**
+     * Winlator's "background protection": a foreground service keeps the process alive while
+     * the game is in the background (Wine processes are paused, so it uses no CPU). Without it
+     * Android kills the app (Kenshi takes several GB of RAM) and the game is lost.
+     * The wake lock (only while the screen is off) avoids problems when unlocking the phone.
+     */
+    private static void applyBackground(Context context, boolean enabled) {
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit()
+            .putBoolean("enable_background_protection", enabled)
+            .putBoolean("enable_background_wakelock", enabled)
+            .apply();
     }
 
     /** Winlator's own log switches: Wine + Box64 output saved to Documents/Kenshi/wine_log.txt. */

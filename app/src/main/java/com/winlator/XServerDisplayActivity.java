@@ -327,6 +327,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     @Override
     public void onResume() {
         super.onResume();
+        com.winlator.kenshi.KenshiDiagnostics.event("app resumed (foreground)");
         if (environment != null) {
             xServerView.onResume();
             environment.onResume();
@@ -336,6 +337,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     public void onPause() {
+        com.winlator.kenshi.KenshiDiagnostics.event("app paused (background), keep-alive service: " + ForegroundService.isSessionActive());
         ForegroundService.onPauseSession(this);
         super.onPause();
         if (environment != null && !isInPictureInPictureMode()) {

@@ -48,7 +48,7 @@ public class KenshiActivity extends AppCompatActivity {
 
     private TextView tvDir, tvStatus, tvBigCores;
     private Spinner sResolution, sRenderer, sDXVK, sFps, sHud, sBox64, sAudio;
-    private Switch swForceFullscreen, swPatchCfg, swBigCores, swDynaCache, swShowOverlay, swDebugLog, swCopyData;
+    private Switch swForceFullscreen, swPatchCfg, swBigCores, swDynaCache, swShowOverlay, swDebugLog, swCopyData, swKeepInBackground;
     private SeekBar sbOpacity, sbScale, sbCameraSensitivity;
     private Switch swInvertCameraY;
     private EditText etExtraEnv;
@@ -73,6 +73,12 @@ public class KenshiActivity extends AppCompatActivity {
         getWindow().setStatusBarColor(getColor(R.color.kenshi_bg));
         if (getSupportActionBar() != null) getSupportActionBar().hide();
 
+        if (com.winlator.services.ForegroundService.isSessionActive()) {
+            // a game is running in the background: go back to it instead of starting another one
+            startActivity(new Intent(this, XServerDisplayActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+            finish();
+            return;
+        }
         settings = new KenshiSettings(this);
         preloaderDialog = new PreloaderDialog(this);
         bindViews();
@@ -80,6 +86,7 @@ public class KenshiActivity extends AppCompatActivity {
         updateFolderStatus();
 
         if (!requestPermissionsIfNeeded()) {
+            requestNotificationPermissionOnce();
             prepareSystem();
             exportLogsAsync();
         }
@@ -92,11 +99,21 @@ public class KenshiActivity extends AppCompatActivity {
 
     @Override
     protected void onPause() {
-        saveSettingsFromViews();
+        if (settings != null) saveSettingsFromViews();
         super.onPause();
     }
 
     // ---- setup -----------------------------------------------------------------------------
+
+    /** Android 13+: the background notification needs permission (asked once). */
+    private void requestNotificationPermissionOnce() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return;
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
+        android.content.SharedPreferences p = getSharedPreferences("kenshi_launcher_state", MODE_PRIVATE);
+        if (p.getBoolean("notification_permission_asked", false)) return;
+        p.edit().putBoolean("notification_permission_asked", true).apply();
+        ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQUEST_PERMISSIONS + 1);
+    }
 
     private boolean requestPermissionsIfNeeded() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED &&
@@ -189,6 +206,7 @@ public class KenshiActivity extends AppCompatActivity {
         swBigCores = findViewById(R.id.SWBigCores);
         swDynaCache = findViewById(R.id.SWDynaCache);
         swShowOverlay = findViewById(R.id.SWShowOverlay);
+        swKeepInBackground = findViewById(R.id.SWKeepInBackground);
         swDebugLog = findViewById(R.id.SWDebugLog);
         swCopyData = findViewById(R.id.SWCopyData);
         sbOpacity = findViewById(R.id.SBOpacity);
@@ -237,6 +255,7 @@ public class KenshiActivity extends AppCompatActivity {
         swBigCores.setChecked(settings.isBigCoresOnly());
         swDynaCache.setChecked(settings.isDynaCache());
         swShowOverlay.setChecked(settings.isShowOverlay());
+        swKeepInBackground.setChecked(settings.isKeepInBackground());
         swDebugLog.setChecked(settings.isDebugLog());
         swCopyData.setChecked(settings.isCopyData());
         sbOpacity.setProgress((int)(settings.getOverlayOpacity() * 100) - 10);
@@ -260,6 +279,7 @@ public class KenshiActivity extends AppCompatActivity {
         settings.setBigCoresOnly(swBigCores.isChecked());
         settings.setDynaCache(swDynaCache.isChecked());
         settings.setShowOverlay(swShowOverlay.isChecked());
+        settings.setKeepInBackground(swKeepInBackground.isChecked());
         settings.setDebugLog(swDebugLog.isChecked());
         settings.setCopyData(swCopyData.isChecked());
         settings.setOverlayOpacity((sbOpacity.getProgress() + 10) / 100f);

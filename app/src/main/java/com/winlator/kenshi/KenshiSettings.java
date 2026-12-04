@@ -83,6 +83,10 @@ public class KenshiSettings {
     public float getOverlayOpacity() { return prefs.getFloat("overlay_opacity", 0.55f); }
     public void setOverlayOpacity(float v) { prefs.edit().putFloat("overlay_opacity", v).apply(); }
 
+    /** Keep the session alive (paused) when the app goes to the background. */
+    public boolean isKeepInBackground() { return bool("keep_in_background", true); }
+    public void setKeepInBackground(boolean v) { put("keep_in_background", v); }
+
     public float getCameraSensitivity() { return prefs.getFloat("camera_sensitivity", 1.0f); }
     public void setCameraSensitivity(float v) { prefs.edit().putFloat("camera_sensitivity", v).apply(); }
 
