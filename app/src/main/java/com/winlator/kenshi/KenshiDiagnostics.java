@@ -41,6 +41,8 @@ public abstract class KenshiDiagnostics {
             event("logcat not started: " + e);
         }
 
+        startCpuSampler();
+
         final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
             StringWriter sw = new StringWriter();
@@ -51,6 +53,118 @@ public abstract class KenshiDiagnostics {
         });
     }
 
+    // ---- CPU sampler: busiest threads of the app + Wine processes, core frequencies ----
+
+    private static Thread samplerThread;
+    private static final int SAMPLE_SECONDS = 5;
+
+    private static void startCpuSampler() {
+        samplerThread = new Thread(() -> {
+            java.util.HashMap<String, Long> previous = new java.util.HashMap<>();
+            long ticksPerSecond = 100;
+            while (enabled && !Thread.currentThread().isInterrupted()) {
+                java.util.HashMap<String, Long> current = new java.util.HashMap<>();
+                java.util.HashMap<String, String> names = new java.util.HashMap<>();
+                File[] procs = new File("/proc").listFiles();
+                if (procs != null) {
+                    for (File proc : procs) {
+                        if (!proc.getName().matches("\\d+") || !isOwnProcess(proc)) continue;
+                        String procName = readFirstLine(new File(proc, "comm"));
+                        File[] tasks = new File(proc, "task").listFiles();
+                        if (tasks == null) continue;
+                        for (File task : tasks) {
+                            String stat = readFirstLine(new File(task, "stat"));
+                            if (stat == null) continue;
+                            int close = stat.lastIndexOf(')');
+                            int open = stat.indexOf('(');
+                            if (open < 0 || close < 0) continue;
+                            String[] f = stat.substring(close + 2).split(" ");
+                            if (f.length < 37) continue;
+                            long ticks;
+                            try {
+                                ticks = Long.parseLong(f[11]) + Long.parseLong(f[12]);
+                            }
+                            catch (NumberFormatException e) {
+                                continue;
+                            }
+                            String key = proc.getName() + "/" + task.getName();
+                            current.put(key, ticks);
+                            names.put(key, procName + ":" + stat.substring(open + 1, close) + " cpu" + f[36]);
+                        }
+                    }
+                }
+                if (!previous.isEmpty()) {
+                    java.util.ArrayList<String[]> rows = new java.util.ArrayList<>();
+                    long total = 0;
+                    for (java.util.Map.Entry<String, Long> e : current.entrySet()) {
+                        Long before = previous.get(e.getKey());
+                        if (before == null) continue;
+                        long pct = (e.getValue() - before) * 100 / (ticksPerSecond * SAMPLE_SECONDS);
+                        total += pct;
+                        if (pct >= 5) rows.add(new String[]{String.valueOf(pct), names.get(e.getKey())});
+                    }
+                    rows.sort((a, b) -> Integer.parseInt(b[0]) - Integer.parseInt(a[0]));
+                    StringBuilder sb = new StringBuilder("CPU total " + total + "% | ");
+                    for (int i = 0; i < Math.min(8, rows.size()); i++) sb.append(rows.get(i)[1]).append(" ").append(rows.get(i)[0]).append("%, ");
+                    sb.append("| MHz ").append(readFrequencies());
+                    event(sb.toString());
+                }
+                previous = current;
+                try {
+                    Thread.sleep(SAMPLE_SECONDS * 1000);
+                }
+                catch (InterruptedException e) {
+                    break;
+                }
+            }
+        }, "KenshiCpuSampler");
+        samplerThread.setDaemon(true);
+        samplerThread.setPriority(Thread.MIN_PRIORITY);
+        samplerThread.start();
+    }
+
+    private static boolean isOwnProcess(File proc) {
+        String status = readAll(new File(proc, "status"));
+        if (status == null) return false;
+        int i = status.indexOf("\nUid:");
+        if (i < 0) return false;
+        String[] uid = status.substring(i + 5).trim().split("\\s+");
+        return uid.length > 0 && uid[0].equals(String.valueOf(Process.myUid()));
+    }
+
+    private static String readFrequencies() {
+        StringBuilder sb = new StringBuilder();
+        int n = Runtime.getRuntime().availableProcessors();
+        for (int i = 0; i < n; i++) {
+            String v = readFirstLine(new File("/sys/devices/system/cpu/cpu" + i + "/cpufreq/scaling_cur_freq"));
+            String mhz = "?";
+            try {
+                if (v != null) mhz = String.valueOf(Long.parseLong(v.trim()) / 1000);
+            }
+            catch (NumberFormatException e) {}
+            sb.append(mhz).append(i < n - 1 ? "/" : "");
+        }
+        return sb.toString();
+    }
+
+    private static String readFirstLine(File file) {
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(file))) {
+            return r.readLine();
+        }
+        catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String readAll(File file) {
+        try {
+            return new String(java.nio.file.Files.readAllBytes(file.toPath()));
+        }
+        catch (Exception e) {
+            return null;
+        }
+    }
+
     public static void event(String message) {
         if (!enabled) return;
         String time = new SimpleDateFormat("HH:mm:ss.SSS", Locale.ENGLISH).format(new Date());
@@ -58,6 +172,10 @@ public abstract class KenshiDiagnostics {
     }
 
     public static synchronized void stop() {
+        if (samplerThread != null) {
+            samplerThread.interrupt();
+            samplerThread = null;
+        }
         if (logcatProcess != null) {
             // leave logcat a moment to flush the last lines
             try {
