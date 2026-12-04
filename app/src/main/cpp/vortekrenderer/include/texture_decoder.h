@@ -41,6 +41,15 @@ typedef struct TextureDecoder {
     VkDeviceMemory memory;
     uint32_t bufferSize;
     void* decompressedData;
+
+    // cached scratch buffers: the upload buffers (dma-buf "system-uncached" heap) and the
+    // staging buffer can be uncached memory, where the decoder's many small reads/writes are
+    // extremely slow. Compressed data is copied in with one memcpy, decoded in cached memory,
+    // and copied out with one memcpy.
+    void* srcScratch;
+    size_t srcScratchSize;
+    void* dstScratch;
+    size_t dstScratchSize;
 } TextureDecoder;
 
 extern TextureDecoder* TextureDecoder_create(VkContext* context, VkPhysicalDevice physicalDevice, VkDevice device, VkPhysicalDeviceFeatures* supportedFeatures);

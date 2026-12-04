@@ -162,6 +162,28 @@ static void destroyDecodeBuffer(TextureDecoder* textureDecoder) {
     }
 }
 
+// prefers host-visible + coherent + cached memory (fast CPU writes, no flush needed)
+static uint32_t findStagingMemoryType(uint32_t typeBits) {
+    const VkFlags wanted = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+    for (uint32_t i = 0; i < 32; i++) {
+        if ((typeBits & (1u << i)) && (getMemoryPropertyFlags(i) & wanted) == wanted) return i;
+    }
+    for (uint32_t i = 0; i < 32; i++) {
+        const VkFlags coherent = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        if ((typeBits & (1u << i)) && (getMemoryPropertyFlags(i) & coherent) == coherent) return i;
+    }
+    return getMemoryTypeIndex(typeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+}
+
+static void* ensureScratch(void** buffer, size_t* capacity, size_t size) {
+    if (*capacity >= size && *buffer) return *buffer;
+    free(*buffer);
+    size_t newCapacity = size + (size >> 2);
+    *buffer = malloc(newCapacity);
+    *capacity = *buffer ? newCapacity : 0;
+    return *buffer;
+}
+
 static bool createDecodeBuffer(TextureDecoder* textureDecoder, uint32_t dataSize) {
     destroyDecodeBuffer(textureDecoder);
 
@@ -181,7 +203,7 @@ static bool createDecodeBuffer(TextureDecoder* textureDecoder, uint32_t dataSize
     VkMemoryAllocateInfo allocateInfo = {0};
     allocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     allocateInfo.allocationSize = textureDecoder->bufferSize = memReqs.size;
-    allocateInfo.memoryTypeIndex = getMemoryTypeIndex(memReqs.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+    allocateInfo.memoryTypeIndex = findStagingMemoryType(memReqs.memoryTypeBits);
 
     VkDeviceMemory memory;
     result = vulkanWrapper.vkAllocateMemory(textureDecoder->device, &allocateInfo, NULL, &memory);
@@ -265,6 +287,8 @@ void TextureDecoder_destroy(TextureDecoder* textureDecoder) {
     textureDecoder->threadPool = NULL;
     destroyDecodeBuffer(textureDecoder);
     destroyCopyCommandBuffer(textureDecoder);
+    MEMFREE(textureDecoder->srcScratch);
+    MEMFREE(textureDecoder->dstScratch);
 
     SparseArray64_free(&textureDecoder->images, true);
     SparseArray64_free(&textureDecoder->boundBuffers, true);
@@ -333,16 +357,35 @@ void TextureDecoder_decodeAll(TextureDecoder* textureDecoder) {
             }
         }
 
-        void* bufferData = mmap(NULL, srcBuffer->memory->allocationSize, PROT_READ, MAP_SHARED, srcBuffer->memory->fd, 0);
-        if (bufferData == MAP_FAILED) goto next;
-
-        void* imageData = bufferData + (srcBuffer->memoryOffset + region->bufferOffset);
-        void* decoded = (char*)textureDecoder->decompressedData + offset;
-
         int blockSize;
         int bcN;
         bool isNoAlphaU;
         getBCInfo(dstImage->format, &bcN, &blockSize, &isNoAlphaU);
+
+        // map only the compressed data of this upload, then copy it to cached memory in one go
+        size_t compressedSize = (size_t)((width + 3) / 4) * ((height + 3) / 4) * blockSize;
+        size_t dataOffset = srcBuffer->memoryOffset + region->bufferOffset;
+        size_t pageSize = (size_t)sysconf(_SC_PAGESIZE);
+        size_t mapOffset = dataOffset & ~(pageSize - 1);
+        size_t mapSize = dataOffset - mapOffset + compressedSize;
+        if (dataOffset + compressedSize > srcBuffer->memory->allocationSize) goto next;
+
+        void* bufferData = mmap(NULL, mapSize, PROT_READ, MAP_SHARED, srcBuffer->memory->fd, mapOffset);
+        if (bufferData == MAP_FAILED) {
+            mapOffset = 0;
+            mapSize = srcBuffer->memory->allocationSize;
+            bufferData = mmap(NULL, mapSize, PROT_READ, MAP_SHARED, srcBuffer->memory->fd, 0);
+            if (bufferData == MAP_FAILED) goto next;
+        }
+
+        void* imageData = ensureScratch(&textureDecoder->srcScratch, &textureDecoder->srcScratchSize, compressedSize + 16);
+        void* decoded = ensureScratch(&textureDecoder->dstScratch, &textureDecoder->dstScratchSize, reserve);
+        if (!imageData || !decoded) {
+            munmap(bufferData, mapSize);
+            goto next;
+        }
+        memcpy(imageData, (char*)bufferData + (dataOffset - mapOffset), compressedSize);
+        munmap(bufferData, mapSize);
 
         uint64_t hash = 0;
         bool isCachedImage = false;
@@ -358,7 +401,7 @@ void TextureDecoder_decodeAll(TextureDecoder* textureDecoder) {
             if (hash > 0) writeImageToCache(textureDecoder, dstImage, hash, decoded);
         }
 
-        munmap(bufferData, srcBuffer->memory->allocationSize);
+        memcpy((char*)textureDecoder->decompressedData + offset, decoded, (size_t)width * height * 4);
 
         if (!recording) {
             beginCopyBatch(textureDecoder);
