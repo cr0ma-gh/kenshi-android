@@ -178,6 +178,16 @@ void vt_handle_vkDestroyDevice(VkContext* context) {
     vt_unserialize_vkDestroyDevice((VkDevice)&deviceId, NULL, context->inputBuffer, &context->memoryPool);
     VkDevice device = VkObject_fromId(deviceId);
 
+    // The texture decoder (BCn -> RGBA on GPUs without BC support, e.g. Mali) owns a command
+    // pool on the device it was created for and creates every decoded image on it. When that
+    // device is destroyed (D3D11 games often create a probe device first, then the real one),
+    // drop the decoder too: initVulkanDevice() recreates it for the next device. Otherwise it
+    // would call vkCreateImage on a destroyed device -> null function pointer in the driver.
+    if (context->textureDecoder && context->textureDecoder->device == device) {
+        TextureDecoder_destroy(context->textureDecoder);
+        context->textureDecoder = NULL;
+    }
+
     vulkanWrapper.vkDestroyDevice(device, NULL);
 }
 
