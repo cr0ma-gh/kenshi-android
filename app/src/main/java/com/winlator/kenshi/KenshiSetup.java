@@ -219,7 +219,11 @@ public abstract class KenshiSetup {
                 container.setGraphicsDriver(GraphicsDrivers.VORTEK + "," + GraphicsDrivers.GLADIO);
                 break;
         }
-        container.setGraphicsDriverConfig("");
+        // Vortek: no disk cache of decoded BC textures. Kenshi has hundreds of 1024-2048px
+        // textures: each would be written uncompressed (4-16 MB) into a 256 MB cache that keeps
+        // evicting itself, gigabytes of writes per load for no gain (decoding is as fast as reading).
+        container.setGraphicsDriverConfig("imageCacheSize=0|");
+        FileUtils.delete(new File(context.getCacheDir(), "vortek"));
 
         KenshiValueSet dxConfig = new KenshiValueSet();
         if (dxvk) {

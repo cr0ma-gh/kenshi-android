@@ -87,7 +87,7 @@ static bool readCachedImage(TextureDecoder_Image* image, uint64_t hash, void* re
     return fileGetContents(filename, result, &size) ? true : false;
 }
 
-static void writeImageToCache(TextureDecoder* textureDecoder, TextureDecoder_Image* image, uint64_t hash) {
+static void writeImageToCache(TextureDecoder* textureDecoder, TextureDecoder_Image* image, uint64_t hash, void* data) {
     if (textureDecoder->imageCacheSize == 0) return;
     createDirectory(CACHE_DIR);
 
@@ -112,7 +112,7 @@ static void writeImageToCache(TextureDecoder* textureDecoder, TextureDecoder_Ima
     size_t size = image->width * image->height * 4;
 
     bool success = false;
-    if (filePutContents(filename, textureDecoder->decompressedData, size)) {
+    if (filePutContents(filename, data, size)) {
         currentCacheSize += size;
         char value[32] = {0};
         sprintf(value, "%ld", currentCacheSize);
@@ -268,21 +268,72 @@ void TextureDecoder_destroy(TextureDecoder* textureDecoder) {
     MEMFREE(textureDecoder);
 }
 
+#define DECODE_BATCH_BUFFER_SIZE (32 * 1024 * 1024)
+
+static void beginCopyBatch(TextureDecoder* textureDecoder) {
+    VkCommandBufferBeginInfo beginInfo = {0};
+    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vulkanWrapper.vkBeginCommandBuffer(textureDecoder->commandBuffer, &beginInfo);
+}
+
+static void submitCopyBatch(TextureDecoder* textureDecoder) {
+    vulkanWrapper.vkEndCommandBuffer(textureDecoder->commandBuffer);
+
+    VkSubmitInfo submitInfo = {0};
+    submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submitInfo.commandBufferCount = 1;
+    submitInfo.pCommandBuffers = &textureDecoder->commandBuffer;
+
+    vulkanWrapper.vkQueueSubmit(textureDecoder->queue, 1, &submitInfo, textureDecoder->fence);
+    vulkanWrapper.vkWaitForFences(textureDecoder->device, 1, &textureDecoder->fence, VK_TRUE, UINT64_MAX);
+    vulkanWrapper.vkResetFences(textureDecoder->device, 1, &textureDecoder->fence);
+}
+
+/**
+ * Decodes every pending BCn upload and copies the result to its image. The decoded data of
+ * many uploads is packed into one staging buffer and copied with a single submit (instead of
+ * one submit + fence wait per mip level, which made texture loading very slow).
+ */
 void TextureDecoder_decodeAll(TextureDecoder* textureDecoder) {
+    if (ArrayDeque_isEmpty(&textureDecoder->bufferImageCopies)) return;
+
+    uint32_t offset = 0;
+    int pendingCopies = 0;
+    bool recording = false;
+
     while (!ArrayDeque_isEmpty(&textureDecoder->bufferImageCopies)) {
         TextureDecoder_BufferImageCopy* bufferImageCopy = ArrayDeque_removeFirst(&textureDecoder->bufferImageCopies);
-        if (!bufferImageCopy) goto out;
+        if (!bufferImageCopy) continue;
 
         TextureDecoder_BoundBuffer* srcBuffer = bufferImageCopy->srcBuffer;
         TextureDecoder_Image* dstImage = bufferImageCopy->dstImage;
-        if (!srcBuffer || !dstImage) goto out;
-
-        void* bufferData = mmap(NULL, srcBuffer->memory->allocationSize, PROT_READ, MAP_SHARED, srcBuffer->memory->fd, 0);
-        if (bufferData == MAP_FAILED) goto out;
+        if (!srcBuffer || !dstImage) goto next;
 
         VkBufferImageCopy* region = &bufferImageCopy->region;
+        uint32_t width = region->imageExtent.width;
+        uint32_t height = region->imageExtent.height;
+        // room for whole 4x4 blocks, 16-byte aligned
+        uint32_t reserve = (((width + 3) & ~3u) * ((height + 3) & ~3u) * 4 + 15) & ~15u;
+
+        if (!textureDecoder->decompressedData || offset + reserve > textureDecoder->bufferSize) {
+            if (pendingCopies > 0) {
+                submitCopyBatch(textureDecoder);
+                recording = false;
+                pendingCopies = 0;
+            }
+            offset = 0;
+            if (!textureDecoder->decompressedData || reserve > textureDecoder->bufferSize) {
+                uint32_t size = reserve > DECODE_BATCH_BUFFER_SIZE ? reserve : DECODE_BATCH_BUFFER_SIZE;
+                if (!createDecodeBuffer(textureDecoder, size) && !createDecodeBuffer(textureDecoder, reserve)) goto next;
+            }
+        }
+
+        void* bufferData = mmap(NULL, srcBuffer->memory->allocationSize, PROT_READ, MAP_SHARED, srcBuffer->memory->fd, 0);
+        if (bufferData == MAP_FAILED) goto next;
+
         void* imageData = bufferData + (srcBuffer->memoryOffset + region->bufferOffset);
-        region->bufferOffset = 0;
+        void* decoded = (char*)textureDecoder->decompressedData + offset;
 
         int blockSize;
         int bcN;
@@ -291,40 +342,50 @@ void TextureDecoder_decodeAll(TextureDecoder* textureDecoder) {
 
         uint64_t hash = 0;
         bool isCachedImage = false;
-        if (region->imageExtent.width >= CACHE_MIN_IMAGE_WIDTH && region->imageExtent.height >= CACHE_MIN_IMAGE_WIDTH) {
-            int memorySize = (region->imageExtent.width / 4) * (region->imageExtent.height / 4) * blockSize;
+        // disk cache of decoded images (skipped, hash included, when the cache is disabled)
+        if (textureDecoder->imageCacheSize > 0 && width >= CACHE_MIN_IMAGE_WIDTH && height >= CACHE_MIN_IMAGE_WIDTH) {
+            int memorySize = (width / 4) * (height / 4) * blockSize;
             hash = murmurHash64(imageData, memorySize, dstImage->format);
-            isCachedImage = readCachedImage(dstImage, hash, textureDecoder->decompressedData);
+            isCachedImage = readCachedImage(dstImage, hash, decoded);
         }
 
         if (!isCachedImage) {
-            int imageSize = region->imageExtent.width * region->imageExtent.height * 4;
-            if (imageSize > textureDecoder->bufferSize) createDecodeBuffer(textureDecoder, imageSize);
-
-            BCDecoder_decode(imageData, textureDecoder->decompressedData, region->imageExtent.width, region->imageExtent.height, bcN, isNoAlphaU, textureDecoder->threadPool);
-            if (hash > 0) writeImageToCache(textureDecoder, dstImage, hash);
+            BCDecoder_decode(imageData, decoded, width, height, bcN, isNoAlphaU, textureDecoder->threadPool);
+            if (hash > 0) writeImageToCache(textureDecoder, dstImage, hash, decoded);
         }
 
         munmap(bufferData, srcBuffer->memory->allocationSize);
 
-        VkCommandBufferBeginInfo beginInfo = {0};
-        beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-        beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-        vulkanWrapper.vkBeginCommandBuffer(textureDecoder->commandBuffer, &beginInfo);
-        vulkanWrapper.vkCmdCopyBufferToImage(textureDecoder->commandBuffer, textureDecoder->buffer, dstImage->image, bufferImageCopy->dstImageLayout, 1, &bufferImageCopy->region);
-        vulkanWrapper.vkEndCommandBuffer(textureDecoder->commandBuffer);
+        if (!recording) {
+            beginCopyBatch(textureDecoder);
+            recording = true;
+        }
+        else {
+            // two uploads in the same batch may target the same subresource: keep them ordered
+            VkMemoryBarrier barrier = {0};
+            barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+            barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            vulkanWrapper.vkCmdPipelineBarrier(textureDecoder->commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &barrier, 0, NULL, 0, NULL);
+        }
 
-        VkSubmitInfo submitInfo = {0};
-        submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-        submitInfo.commandBufferCount = 1;
-        submitInfo.pCommandBuffers = &textureDecoder->commandBuffer;
+        region->bufferOffset = offset;
+        region->bufferRowLength = 0;
+        region->bufferImageHeight = 0;
+        vulkanWrapper.vkCmdCopyBufferToImage(textureDecoder->commandBuffer, textureDecoder->buffer, dstImage->image, bufferImageCopy->dstImageLayout, 1, region);
+        offset += reserve;
+        pendingCopies++;
 
-        vulkanWrapper.vkQueueSubmit(textureDecoder->queue, 1, &submitInfo, textureDecoder->fence);
-        vulkanWrapper.vkWaitForFences(textureDecoder->device, 1, &textureDecoder->fence, VK_TRUE, UINT64_MAX);
-        vulkanWrapper.vkResetFences(textureDecoder->device, 1, &textureDecoder->fence);
-
-        out:
+        next:
         MEMFREE(bufferImageCopy);
+    }
+
+    if (recording) {
+        if (pendingCopies > 0) submitCopyBatch(textureDecoder);
+        else {
+            vulkanWrapper.vkEndCommandBuffer(textureDecoder->commandBuffer);
+            vulkanWrapper.vkResetCommandBuffer(textureDecoder->commandBuffer, 0);
+        }
     }
 }
 
