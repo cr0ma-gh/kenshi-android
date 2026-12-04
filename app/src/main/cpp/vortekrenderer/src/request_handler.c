@@ -183,6 +183,10 @@ void vt_handle_vkDestroyDevice(VkContext* context) {
     // device is destroyed (D3D11 games often create a probe device first, then the real one),
     // drop the decoder too: initVulkanDevice() recreates it for the next device. Otherwise it
     // would call vkCreateImage on a destroyed device -> null function pointer in the driver.
+    if (context->pipelineDiskCache && context->pipelineDiskCache->device == device) {
+        PipelineDiskCache_destroy(context->pipelineDiskCache);
+        context->pipelineDiskCache = NULL;
+    }
     if (context->textureDecoder && context->textureDecoder->device == device) {
         TextureDecoder_destroy(context->textureDecoder);
         context->textureDecoder = NULL;
@@ -2716,7 +2720,7 @@ void vt_handle_vkGetSemaphoreCounterValue(VkContext* context) {
 }
 
 void vt_handle_vkWaitSemaphores(VkContext* context) {
-    TimelineSemaphore_asyncWait(context->clientFd, context->threadPool, context->inputBuffer, context->inputBufferSize);
+    TimelineSemaphore_asyncWait(context->clientFd, context->waitThreadPool, context->inputBuffer, context->inputBufferSize);
 }
 
 void vt_handle_vkSignalSemaphore(VkContext* context) {

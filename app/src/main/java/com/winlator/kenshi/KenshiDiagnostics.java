@@ -41,6 +41,11 @@ public abstract class KenshiDiagnostics {
             event("logcat not started: " + e);
         }
 
+        File[] caches = new File("/data/data/it.forgotten/cache/vortek_pipelines").listFiles();
+        long cacheBytes = 0;
+        if (caches != null) for (File f : caches) cacheBytes += f.length();
+        event("Vortek pipeline cache on disk: " + (cacheBytes >> 10) + " KB");
+
         startCpuSampler();
 
         final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();

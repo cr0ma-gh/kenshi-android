@@ -9,6 +9,7 @@ typedef struct PipelineCreateRequest {
     uint32_t pipelineCount;
     void* pipelineInfos;
     ShaderInspector* shaderInspector;
+    PipelineDiskCache* diskCache;
     MemoryPool memoryPool;
     int notifyFd;
 } PipelineCreateRequest;
@@ -38,6 +39,7 @@ static void pipelineCreateThread(void* param) {
     }
 
     vt_free(&pipelineCreateRequest->memoryPool);
+    if (pipelineCreateRequest->diskCache && result == VK_SUCCESS) PipelineDiskCache_onPipelinesCreated(pipelineCreateRequest->diskCache, pipelineCreateRequest->pipelineCount);
 
     int bufferSize = sizeof(VkResult) + pipelineCreateRequest->pipelineCount * VK_HANDLE_BYTE_COUNT;
     char outputBuffer[bufferSize];
@@ -79,6 +81,10 @@ void AsyncPipelineCreator_create(VkContext* context, PipelineType type) {
 
     pipelineCreateRequest->device = VkObject_fromId(deviceId);
     pipelineCreateRequest->pipelineCache = VkObject_fromId(pipelineCacheId);
+    if (!pipelineCreateRequest->pipelineCache && context->pipelineDiskCache && context->pipelineDiskCache->device == pipelineCreateRequest->device) {
+        pipelineCreateRequest->pipelineCache = context->pipelineDiskCache->cache;
+        pipelineCreateRequest->diskCache = context->pipelineDiskCache;
+    }
 
     int fds[2] = {0};
     char success = pipe(fds) == 0 ? 1 : 0;

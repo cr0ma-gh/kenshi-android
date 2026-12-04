@@ -8,6 +8,8 @@
 #define VORTEK_SERVER_PATH "/data/data/it.forgotten/files/rootfs/tmp/.vortek/V0"
 #define VK_HANDLE_BYTE_COUNT 8
 #define THREAD_POOL_NUM_THREADS 8
+#define WAIT_THREAD_POOL_NUM_THREADS 16
+#define DECODE_THREAD_POOL_NUM_THREADS 8
 
 #include "winlator.h"
 

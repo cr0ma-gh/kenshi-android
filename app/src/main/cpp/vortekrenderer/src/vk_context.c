@@ -118,6 +118,9 @@ VkContext* createVkContext(JNIEnv* env, jobject obj, int clientFd, jobject optio
 
     context->memoryPool.data = calloc(MEMORY_POOL_MAX_SIZE, 1);
     context->threadPool = ThreadPool_init(THREAD_POOL_NUM_THREADS);
+    // blocking vkWaitSemaphores calls get their own threads: in the shared pool they starved
+    // pipeline compilation and stalled the texture decoder (which waits for the whole pool)
+    context->waitThreadPool = ThreadPool_init(WAIT_THREAD_POOL_NUM_THREADS);
 
     (*env)->GetJavaVM(env, &context->jmethods.jvm);
     context->jmethods.obj = (*env)->NewGlobalRef(env, obj);
@@ -140,6 +143,8 @@ void destroyVkContext(JNIEnv* env, VkContext* context) {
 
         ThreadPool_destroy(context->threadPool);
         context->threadPool = NULL;
+        ThreadPool_destroy(context->waitThreadPool);
+        context->waitThreadPool = NULL;
 
         context->requestHandlerThread = 0;
         RingBuffer_free(context->serverRing);
@@ -156,6 +161,11 @@ void destroyVkContext(JNIEnv* env, VkContext* context) {
     if (context->textureDecoder) {
         TextureDecoder_destroy(context->textureDecoder);
         context->textureDecoder = NULL;
+    }
+
+    if (context->pipelineDiskCache) {
+        PipelineDiskCache_destroy(context->pipelineDiskCache);
+        context->pipelineDiskCache = NULL;
     }
 
     ArrayList_free(context->exposedDeviceExtensions, true);

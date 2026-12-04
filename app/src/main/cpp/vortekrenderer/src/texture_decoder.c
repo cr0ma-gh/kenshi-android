@@ -251,7 +251,9 @@ TextureDecoder* TextureDecoder_create(VkContext* context, VkPhysicalDevice physi
     TextureDecoder* textureDecoder = calloc(1, sizeof(TextureDecoder));
     textureDecoder->device = device;
     textureDecoder->imageCacheSize = context->imageCacheSize;
-    textureDecoder->threadPool = context->threadPool;
+    // own pool: BCDecoder_decode waits for the whole pool to be idle, so it must not share it
+    // with pipeline compilation and semaphore waits
+    textureDecoder->threadPool = ThreadPool_init(DECODE_THREAD_POOL_NUM_THREADS);
 
     createCopyCommandBuffer(textureDecoder, context->graphicsQueueIndex);
     if (context->driverID == VK_DRIVER_ID_SAMSUNG_PROPRIETARY) textureDecoder->deviceSupportedFormats = getDeviceSupportedFormats(physicalDevice);
@@ -259,6 +261,8 @@ TextureDecoder* TextureDecoder_create(VkContext* context, VkPhysicalDevice physi
 }
 
 void TextureDecoder_destroy(TextureDecoder* textureDecoder) {
+    ThreadPool_destroy(textureDecoder->threadPool);
+    textureDecoder->threadPool = NULL;
     destroyDecodeBuffer(textureDecoder);
     destroyCopyCommandBuffer(textureDecoder);
 

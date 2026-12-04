@@ -6,6 +6,7 @@
 #include "texture_decoder.h"
 #include "async_pipeline_creator.h"
 #include "timeline_semaphore.h"
+#include "pipeline_disk_cache.h"
 
 typedef struct VkContext {
     int clientFd;
@@ -38,6 +39,8 @@ typedef struct VkContext {
     TextureDecoder* textureDecoder;
     ShaderInspector* shaderInspector;
     ThreadPool* threadPool;
+    ThreadPool* waitThreadPool;
+    PipelineDiskCache* pipelineDiskCache;
 
     ArrayList extraDataRequests;
     pthread_mutex_t extraDataRequestsMutex;

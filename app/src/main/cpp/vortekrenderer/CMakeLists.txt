@@ -19,7 +19,8 @@ add_library(vortekrenderer SHARED
             src/texture_decoder.c
             src/shader_inspector.c
             src/async_pipeline_creator.c
-            src/timeline_semaphore.c)
+            src/timeline_semaphore.c
+            src/pipeline_disk_cache.c)
 
 target_link_libraries(vortekrenderer
                       adrenotools
