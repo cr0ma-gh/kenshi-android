@@ -46,6 +46,9 @@ public abstract class KenshiDiagnostics {
         if (caches != null) for (File f : caches) cacheBytes += f.length();
         event("Vortek pipeline cache on disk: " + (cacheBytes >> 10) + " KB");
 
+        String dataPath = "/data/data/it.forgotten/files/kenshi_game/data";
+        int cf = new File(dataPath).isDirectory() ? KenshiNative.isCasefold(dataPath) : -2;
+        event("data folder case-insensitive: " + (cf == 1 ? "yes" : cf == 0 ? "no" : "?") + " | last conversion: " + KenshiMirror.casefoldStatus);
         event("Box64 DynaCache on disk: " + (dirSize(new File("/data/data/it.forgotten/files/box64_dynacache")) >> 10) + " KB");
 
         startCpuSampler();

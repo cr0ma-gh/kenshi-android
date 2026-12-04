@@ -155,7 +155,10 @@ public abstract class KenshiMirror {
             }
             return false;
         }
-        if (isRealDir && isCompleteCopy(marker)) return true;
+        if (isRealDir && isCompleteCopy(marker)) {
+            makeCaseInsensitive(dstDir, dstData, marker, copying);
+            return true;
+        }
         if (isRealDir && !copying.isFile()) {
             // a real folder that is not (or not reliably) our copy: an older mirror whose "data"
             // held binaries, i.e. a folder of symlinks to shared storage. Remove it (links are
@@ -181,6 +184,7 @@ public abstract class KenshiMirror {
 
         if (Files.isSymbolicLink(dstData.toPath())) Files.delete(dstData.toPath());
         Files.write(copying.toPath(), new byte[0]);
+        makeCaseInsensitive(dstDir, dstData, null, copying);
         Path srcRoot = srcData.toPath();
         Path dstRoot = dstData.toPath();
         long done = 0;
@@ -213,6 +217,66 @@ public abstract class KenshiMirror {
         copying.delete();
         lastDataMessage = String.format(Locale.ITALIAN, "Dati di gioco copiati in memoria interna (%.1f GB)", total / 1e9);
         return true;
+    }
+
+    /** Result of the last attempt to make the data copy case-insensitive (for the debug log). */
+    public static String casefoldStatus = "not tried";
+
+    /**
+     * Makes the copied data folder case-insensitive (casefold flag, as used by Android for
+     * shared storage). Kenshi asks for many files with a different case than on disk; in a
+     * case-sensitive folder Wine then reads the whole folder for every such file, which made
+     * loading take minutes. The flag can only be set on an empty folder: the files are moved
+     * (not copied) into a new casefolded folder, which then replaces the old one.
+     */
+    private static void makeCaseInsensitive(File dstDir, File dstData, File marker, File copying) throws IOException {
+        File tmp = new File(dstDir, DATA_DIR + ".casefold");
+        if (tmp.exists()) deleteRecursive(tmp);
+        if (dstData.isDirectory() && KenshiNative.isCasefold(dstData.getPath()) == 1) {
+            casefoldStatus = "yes";
+            return;
+        }
+        if (!tmp.mkdir()) {
+            casefoldStatus = "no (mkdir failed)";
+            return;
+        }
+        int res = KenshiNative.setCasefold(tmp.getPath());
+        if (res < 0 || KenshiNative.isCasefold(tmp.getPath()) != 1) {
+            casefoldStatus = "not supported (" + (res < 0 ? KenshiNative.errnoName(res) : "flag not kept") + ")";
+            deleteRecursive(tmp);
+            return;
+        }
+        if (dstData.isDirectory()) {
+            if (marker != null) {
+                // if interrupted, the next launch completes the copy from the install folder
+                Files.write(copying.toPath(), new byte[0]);
+                marker.delete();
+            }
+            moveTree(dstData, tmp);
+            deleteRecursive(dstData); // only names that differ just by case are left
+        }
+        Files.move(tmp.toPath(), dstData.toPath());
+        if (marker != null) {
+            Files.write(marker.toPath(), (DATA_MARKER_VERSION + " " + sizeOf(dstData)).getBytes());
+            copying.delete();
+        }
+        casefoldStatus = "yes (converted now)";
+    }
+
+    private static void moveTree(File src, File dst) throws IOException {
+        File[] files = src.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            File d = new File(dst, f.getName());
+            if (Files.isSymbolicLink(f.toPath())) continue;
+            if (f.isDirectory()) {
+                if (!d.isDirectory() && !d.mkdir()) throw new IOException("mkdir " + d);
+                moveTree(f, d);
+            }
+            else if (!d.exists() && !f.getName().endsWith(".part")) {
+                Files.move(f.toPath(), d.toPath());
+            }
+        }
     }
 
     private static boolean isCompleteCopy(File marker) {
