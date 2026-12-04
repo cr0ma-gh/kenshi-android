@@ -160,14 +160,14 @@ public abstract class KenshiSetup {
             data.put("dxwrapper", "dxvk");
             data.put("audioDriver", settings.getAudioDriver());
             data.put("wincomponents", WINCOMPONENTS);
-            data.put("drives", buildDrives(settings.getKenshiDir()));
+            data.put("drives", buildDrives(KenshiMirror.getMirrorDir(context).getPath()));
             data.put("hudMode", Integer.parseInt(settings.getHudMode()));
             data.put("startupSelection", Container.STARTUP_SELECTION_AGGRESSIVE);
             data.put("box64Preset", settings.getBox64Preset());
             manager.createContainerAsync(data, (container) -> {
                 if (container != null) {
                     settings.setContainerId(container.id);
-                    applySettings(context, container, settings);
+                    applySettings(context, container, settings, KenshiMirror.getMirrorDir(context));
                 }
                 callback.call(container);
             });
@@ -193,10 +193,11 @@ public abstract class KenshiSetup {
     }
 
     /** Writes every launcher setting into the container before launching. */
-    public static void applySettings(Context context, Container container, KenshiSettings settings) {
+    /** @param gameDir the folder Wine sees as K: (the private mirror of the install folder) */
+    public static void applySettings(Context context, Container container, KenshiSettings settings, File gameDir) {
         container.setName(CONTAINER_NAME);
         container.setScreenSize(settings.getResolution());
-        container.setDrives(buildDrives(settings.getKenshiDir()));
+        container.setDrives(buildDrives(gameDir.getPath()));
         container.setAudioDriver(settings.getAudioDriver());
         container.setBox64Preset(settings.getBox64Preset());
         container.setHUDMode((byte)Integer.parseInt(settings.getHudMode()));
@@ -250,7 +251,7 @@ public abstract class KenshiSetup {
 
         if (settings.isPatchKenshiCfg()) {
             String[] res = settings.getResolution().split("x");
-            KenshiCfg.patch(new File(settings.getKenshiDir()), Integer.parseInt(res[0]), Integer.parseInt(res[1]));
+            KenshiCfg.patch(gameDir, Integer.parseInt(res[0]), Integer.parseInt(res[1]));
         }
     }
 

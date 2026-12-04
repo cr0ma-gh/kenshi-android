@@ -68,6 +68,14 @@ public class DownloadProgressDialog {
         ((TextView)dialog.findViewById(R.id.TVProgress)).setText(progress+"%");
     }
 
+    public void setText(String text) {
+        if (dialog != null) ((TextView)dialog.findViewById(R.id.TextView)).setText(text);
+    }
+
+    public void setProgressText(String text) {
+        if (dialog != null) ((TextView)dialog.findViewById(R.id.TVProgress)).setText(text);
+    }
+
     public void close() {
         try {
             if (dialog != null) {

@@ -38,6 +38,14 @@ Consigli in gioco: ombre basse o spente, erba e distanza visiva al minimo, poche
 Kenshi è molto pesante sulla CPU (simulazione del mondo): aspettati un gioco giocabile a bassa risoluzione,
 non fluido come su PC.
 
+## Perché al primo GIOCA compare "Preparazione dei file di gioco"
+
+Android non permette di eseguire codice (DLL/EXE) dalla memoria condivisa (`/storage/emulated/0`):
+Wine non riuscirebbe a caricare le DLL di Kenshi e il gioco si chiuderebbe subito. Per questo l'app crea
+una copia "ombra" in memoria interna: copia solo `.exe`/`.dll` (poche centinaia di MB), mentre dati,
+salvataggi e mod restano nella tua cartella e sono solo collegati. Dal secondo avvio la copia è
+incrementale (solo i file cambiati).
+
 ## Overlay touch
 
 | Comando | Azione |

@@ -28,12 +28,14 @@ import com.winlator.XServerDisplayActivity;
 import com.winlator.container.Container;
 import com.winlator.container.ContainerManager;
 import com.winlator.core.AppUtils;
+import com.winlator.core.DownloadProgressDialog;
 import com.winlator.core.Callback;
 import com.winlator.core.LocaleHelper;
 import com.winlator.core.PreloaderDialog;
 import com.winlator.xenvironment.RootFSInstaller;
 
 import java.io.File;
+import java.util.concurrent.Executors;
 
 /** The only screen of the app: pick the Kenshi folder, tweak settings, play. */
 public class KenshiActivity extends AppCompatActivity {
@@ -184,7 +186,7 @@ public class KenshiActivity extends AppCompatActivity {
         ((Button)findViewById(R.id.BTPlay)).setOnClickListener(v -> launch(false));
         ((Button)findViewById(R.id.BTOriginalLauncher)).setOnClickListener(v -> launch(true));
         ((Button)findViewById(R.id.BTRestoreCfg)).setOnClickListener(v -> {
-            boolean ok = KenshiCfg.restoreBackup(new File(settings.getKenshiDir()));
+            boolean ok = KenshiCfg.restoreBackup(KenshiMirror.getMirrorDir(this)) | KenshiCfg.restoreBackup(new File(settings.getKenshiDir()));
             AppUtils.showToast(this, ok ? "kenshi.cfg ripristinato" : "Nessun backup trovato");
         });
         ((Button)findViewById(R.id.BTResetPrefix)).setOnClickListener(v -> resetPrefix());
@@ -352,15 +354,37 @@ public class KenshiActivity extends AppCompatActivity {
             return;
         }
         ensureContainer((container) -> {
-            KenshiSetup.applySettings(this, container, settings);
+            // Android does not allow executing code from shared storage: mirror the game
+            // binaries into private storage (data files are only linked, not copied).
+            final File srcDir = new File(settings.getKenshiDir());
+            final String relativeExe = srcDir.toURI().relativize(exe.toURI()).getPath();
+            final DownloadProgressDialog dialog = new DownloadProgressDialog(this);
+            dialog.show(R.string.loading);
+            dialog.setText("Preparazione dei file di gioco…");
+            dialog.setProgressText("");
+            Executors.newSingleThreadExecutor().execute(() -> {
+                File gameDir = KenshiMirror.sync(this, srcDir, (name, copied) ->
+                    runOnUiThread(() -> {
+                        dialog.setText("Copia " + name);
+                        dialog.setProgressText(String.valueOf(copied + 1));
+                    }));
+                runOnUiThread(() -> {
+                    dialog.close();
+                    if (gameDir == null) {
+                        AppUtils.showToast(this, "Impossibile preparare i file di gioco (spazio libero?)");
+                        return;
+                    }
+                    KenshiSetup.applySettings(this, container, settings, gameDir);
 
-            Intent intent = new Intent(this, XServerDisplayActivity.class);
-            intent.putExtra("container_id", container.id);
-            intent.putExtra("exec_path", exe.getPath());
-            intent.putExtra("kenshi_mode", true);
-            intent.putExtra("kenshi_original_launcher", originalLauncher);
-            startActivity(intent);
-            finish();
+                    Intent intent = new Intent(this, XServerDisplayActivity.class);
+                    intent.putExtra("container_id", container.id);
+                    intent.putExtra("exec_path", new File(gameDir, relativeExe).getPath());
+                    intent.putExtra("kenshi_mode", true);
+                    intent.putExtra("kenshi_original_launcher", originalLauncher);
+                    startActivity(intent);
+                    finish();
+                });
+            });
         });
     }
 
