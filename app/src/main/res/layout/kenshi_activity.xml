@@ -146,6 +146,7 @@
         <!-- maintenance -->
         <LinearLayout style="@style/KenshiCard">
             <TextView style="@style/KenshiSectionTitle" android:text="Manutenzione" />
+            <Switch android:id="@+id/SWDebugLog" style="@style/KenshiSwitch" android:text="Log di debug (Wine + Box64 → Documenti/Kenshi/wine_log.txt). Rallenta: usalo solo per diagnosi" />
             <Button android:id="@+id/BTRestoreCfg" style="@style/KenshiButton" android:layout_width="match_parent" android:text="Ripristina kenshi.cfg originale" />
             <Button android:id="@+id/BTResetPrefix" style="@style/KenshiButton" android:layout_width="match_parent" android:text="Ricrea il prefisso Wine" />
             <Button android:id="@+id/BTReinstall" style="@style/KenshiButton" android:layout_width="match_parent" android:text="Reinstalla i file di sistema" />

@@ -125,6 +125,38 @@ public abstract class KenshiMirror {
         Files.createSymbolicLink(linkPath, target.toPath());
     }
 
+    /** Public folder where logs (Wine and the game's own) are exported: Documents/Kenshi. */
+    public static File getLogsDir() {
+        File dir = new File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS), "Kenshi");
+        if (!dir.isDirectory()) dir.mkdirs();
+        return dir;
+    }
+
+    /**
+     * Files written by the game into the mirror root (logs, crash dumps, configs it re-created)
+     * live in private storage: copy them to Documents/Kenshi/game_files so they can be read.
+     * Returns the number of exported files.
+     */
+    public static int exportGameFiles(Context context) {
+        File mirror = getMirrorDir(context);
+        File[] files = mirror.listFiles();
+        if (files == null) return 0;
+        File out = new File(getLogsDir(), "game_files");
+        int count = 0;
+        for (File f : files) {
+            if (Files.isSymbolicLink(f.toPath()) || !f.isFile() || isBinary(f) || f.getName().startsWith(".")) continue;
+            String n = f.getName().toLowerCase(Locale.ENGLISH);
+            if (!(n.endsWith(".log") || n.endsWith(".txt") || n.endsWith(".dmp") || n.endsWith(".cfg") || n.endsWith(".ini"))) continue;
+            try {
+                if (!out.isDirectory()) out.mkdirs();
+                Files.copy(f.toPath(), new File(out, f.getName()).toPath(), StandardCopyOption.REPLACE_EXISTING);
+                count++;
+            }
+            catch (IOException e) {}
+        }
+        return count;
+    }
+
     private static void deleteRecursive(File file) throws IOException {
         Path path = file.toPath();
         if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return;

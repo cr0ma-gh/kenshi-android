@@ -86,6 +86,9 @@ public class KenshiSettings {
     public float getOverlayScale() { return prefs.getFloat("overlay_scale", 1.0f); }
     public void setOverlayScale(float v) { prefs.edit().putFloat("overlay_scale", v).apply(); }
 
+    public boolean isDebugLog() { return bool("debug_log", false); }
+    public void setDebugLog(boolean v) { put("debug_log", v); }
+
     public String getExtraEnvVars() { return str("extra_env_vars", ""); }
     public void setExtraEnvVars(String v) { put("extra_env_vars", v != null ? v.trim() : ""); }
 }

@@ -249,10 +249,23 @@ public abstract class KenshiSetup {
         container.setCPUListWoW64(cpus);
         container.saveData();
 
+        applyDebugLog(context, settings.isDebugLog());
+
         if (settings.isPatchKenshiCfg()) {
             String[] res = settings.getResolution().split("x");
             KenshiCfg.patch(gameDir, Integer.parseInt(res[0]), Integer.parseInt(res[1]));
         }
+    }
+
+    /** Winlator's own log switches: Wine + Box64 output saved to Documents/Kenshi/wine_log.txt. */
+    private static void applyDebugLog(Context context, boolean enabled) {
+        android.content.SharedPreferences.Editor editor = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit();
+        editor.putBoolean("enable_wine_debug", enabled);
+        editor.putString("wine_debug_channels", "err,warn,fixme,seh,loaddll");
+        editor.putInt("box64_logs", enabled ? 1 : 0);
+        editor.putBoolean("save_logs_to_file", enabled);
+        editor.putString("log_file", new File(KenshiMirror.getLogsDir(), "wine_log.txt").getPath());
+        editor.apply();
     }
 
     /** Small helper to build "key=value,key=value" strings understood by {@link KeyValueSet}. */

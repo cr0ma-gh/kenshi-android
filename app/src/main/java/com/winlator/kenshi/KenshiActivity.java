@@ -48,7 +48,7 @@ public class KenshiActivity extends AppCompatActivity {
 
     private TextView tvDir, tvStatus, tvBigCores;
     private Spinner sResolution, sRenderer, sDXVK, sFps, sHud, sBox64, sAudio;
-    private Switch swForceFullscreen, swPatchCfg, swBigCores, swDynaCache, swShowOverlay;
+    private Switch swForceFullscreen, swPatchCfg, swBigCores, swDynaCache, swShowOverlay, swDebugLog;
     private SeekBar sbOpacity, sbScale;
     private EditText etExtraEnv;
 
@@ -78,7 +78,10 @@ public class KenshiActivity extends AppCompatActivity {
         loadSettingsIntoViews();
         updateFolderStatus();
 
-        if (!requestPermissionsIfNeeded()) prepareSystem();
+        if (!requestPermissionsIfNeeded()) {
+            prepareSystem();
+            exportLogsAsync();
+        }
     }
 
     @Override
@@ -125,6 +128,16 @@ public class KenshiActivity extends AppCompatActivity {
             RootFSInstaller.install(this, this::ensureContainer);
         }
         else ensureContainer();
+    }
+
+    /** After a game session, copy the logs written by Kenshi/Wine where the user can read them. */
+    private void exportLogsAsync() {
+        Executors.newSingleThreadExecutor().execute(() -> {
+            int n = KenshiMirror.exportGameFiles(this);
+            if (n > 0 || settings.isDebugLog()) {
+                runOnUiThread(() -> AppUtils.showToast(this, "Log salvati in Documenti/Kenshi"));
+            }
+        });
     }
 
     private void ensureContainer() {
@@ -175,6 +188,7 @@ public class KenshiActivity extends AppCompatActivity {
         swBigCores = findViewById(R.id.SWBigCores);
         swDynaCache = findViewById(R.id.SWDynaCache);
         swShowOverlay = findViewById(R.id.SWShowOverlay);
+        swDebugLog = findViewById(R.id.SWDebugLog);
         sbOpacity = findViewById(R.id.SBOpacity);
         sbScale = findViewById(R.id.SBScale);
         etExtraEnv = findViewById(R.id.ETExtraEnv);
@@ -215,6 +229,7 @@ public class KenshiActivity extends AppCompatActivity {
         swBigCores.setChecked(settings.isBigCoresOnly());
         swDynaCache.setChecked(settings.isDynaCache());
         swShowOverlay.setChecked(settings.isShowOverlay());
+        swDebugLog.setChecked(settings.isDebugLog());
         sbOpacity.setProgress((int)(settings.getOverlayOpacity() * 100) - 10);
         sbScale.setProgress((int)((settings.getOverlayScale() - 0.6f) * 100));
         etExtraEnv.setText(settings.getExtraEnvVars());
@@ -233,6 +248,7 @@ public class KenshiActivity extends AppCompatActivity {
         settings.setBigCoresOnly(swBigCores.isChecked());
         settings.setDynaCache(swDynaCache.isChecked());
         settings.setShowOverlay(swShowOverlay.isChecked());
+        settings.setDebugLog(swDebugLog.isChecked());
         settings.setOverlayOpacity((sbOpacity.getProgress() + 10) / 100f);
         settings.setOverlayScale(0.6f + sbScale.getProgress() / 100f);
         settings.setExtraEnvVars(etExtraEnv.getText().toString());
