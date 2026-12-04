@@ -244,6 +244,9 @@ public abstract class KenshiSetup {
         EnvVars envVars = new EnvVars(BASE_ENV_VARS);
         // Box64 DynaCache: keeps translated code on disk -> far less stutter from the 2nd launch on.
         envVars.put("BOX64_DYNACACHE", settings.isDynaCache() ? "1" : "0");
+        File dynaCacheDir = new File(context.getFilesDir(), "box64_dynacache");
+        dynaCacheDir.mkdirs();
+        envVars.put("BOX64_DYNACACHE_FOLDER", dynaCacheDir.getPath());
         // with the debug log on, DXVK reports its errors (device/swapchain creation...) in wine_log.txt
         if (settings.isDebugLog()) envVars.put("DXVK_LOG_LEVEL", "info");
         String extra = settings.getExtraEnvVars();

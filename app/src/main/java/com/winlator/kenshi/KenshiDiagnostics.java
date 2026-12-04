@@ -46,6 +46,8 @@ public abstract class KenshiDiagnostics {
         if (caches != null) for (File f : caches) cacheBytes += f.length();
         event("Vortek pipeline cache on disk: " + (cacheBytes >> 10) + " KB");
 
+        event("Box64 DynaCache on disk: " + (dirSize(new File("/data/data/it.forgotten/files/box64_dynacache")) >> 10) + " KB");
+
         startCpuSampler();
 
         final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
@@ -56,6 +58,13 @@ public abstract class KenshiDiagnostics {
             event("uncaught Java exception: " + throwable);
             if (previous != null) previous.uncaughtException(thread, throwable);
         });
+    }
+
+    private static long dirSize(File dir) {
+        File[] files = dir.listFiles();
+        long size = 0;
+        if (files != null) for (File f : files) size += f.isDirectory() ? dirSize(f) : f.length();
+        return size;
     }
 
     // ---- CPU sampler: busiest threads of the app + Wine processes, core frequencies ----
