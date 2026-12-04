@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
+import android.view.View;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
@@ -190,7 +191,36 @@ public class KenshiActivity extends AppCompatActivity {
         return s;
     }
 
+    // ---- tabs ------------------------------------------------------------------------------
+
+    private static final int[] TAB_IDS = {R.id.TabGame, R.id.TabGraphics, R.id.TabPerformance, R.id.TabTouch, R.id.TabMaintenance};
+    private static final int[] PANEL_IDS = {R.id.PanelGame, R.id.PanelGraphics, R.id.PanelPerformance, R.id.PanelTouch, R.id.PanelMaintenance};
+
+    private void setupTabs() {
+        for (int i = 0; i < TAB_IDS.length; i++) {
+            final int index = i;
+            findViewById(TAB_IDS[i]).setOnClickListener(v -> selectTab(index));
+        }
+        selectTab(getSharedPreferences("kenshi_launcher_state", MODE_PRIVATE).getInt("tab", 0));
+    }
+
+    private void selectTab(int index) {
+        if (index < 0 || index >= TAB_IDS.length) index = 0;
+        int accent = ContextCompat.getColor(this, R.color.kenshi_accent);
+        int dim = ContextCompat.getColor(this, R.color.kenshi_text_dim);
+        int card = ContextCompat.getColor(this, R.color.kenshi_card);
+        for (int i = 0; i < TAB_IDS.length; i++) {
+            boolean selected = i == index;
+            android.widget.TextView tab = findViewById(TAB_IDS[i]);
+            tab.setTextColor(selected ? accent : dim);
+            tab.setBackgroundColor(selected ? card : android.graphics.Color.TRANSPARENT);
+            findViewById(PANEL_IDS[i]).setVisibility(selected ? View.VISIBLE : View.GONE);
+        }
+        getSharedPreferences("kenshi_launcher_state", MODE_PRIVATE).edit().putInt("tab", index).apply();
+    }
+
     private void bindViews() {
+        setupTabs();
         tvDir = findViewById(R.id.TVKenshiDir);
         tvStatus = findViewById(R.id.TVKenshiStatus);
         tvBigCores = findViewById(R.id.TVBigCores);
