@@ -11,18 +11,19 @@
         android:orientation="vertical"
         android:padding="20dp">
 
-        <TextView
+        <ImageView
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="KENSHI"
-            android:textColor="@color/kenshi_accent"
-            android:textSize="38sp"
-            android:letterSpacing="0.3"
-            android:textStyle="bold" />
+            android:layout_height="120dp"
+            android:layout_gravity="center_horizontal"
+            android:adjustViewBounds="true"
+            android:scaleType="fitCenter"
+            android:contentDescription="Kenshi"
+            android:src="@drawable/kenshi_logo" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
             android:layout_marginBottom="16dp"
             android:text="Launcher personale · motore Winlator 11.2 (Wine + Box64)"
             android:textColor="@color/kenshi_text_dim"
