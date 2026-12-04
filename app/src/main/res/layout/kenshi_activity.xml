@@ -135,6 +135,9 @@
             <SeekBar android:id="@+id/SBOpacity" android:layout_width="match_parent" android:layout_height="36dp" android:max="90" />
             <TextView style="@style/KenshiLabel" android:text="Dimensione pulsanti" />
             <SeekBar android:id="@+id/SBScale" android:layout_width="match_parent" android:layout_height="36dp" android:max="100" />
+            <TextView style="@style/KenshiLabel" android:text="Sensibilità rotazione telecamera" />
+            <SeekBar android:id="@+id/SBCameraSensitivity" android:layout_width="match_parent" android:layout_height="36dp" android:max="38" />
+            <Switch android:id="@+id/SWInvertCameraY" style="@style/KenshiSwitch" android:text="Inverti rotazione verticale della telecamera" />
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

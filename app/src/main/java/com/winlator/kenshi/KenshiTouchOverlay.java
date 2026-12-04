@@ -5,7 +5,9 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.HapticFeedbackConstants;
@@ -25,8 +27,12 @@ import java.util.ArrayList;
  * Game area gestures:
  *  - Mode "SEL" (default): tap = left click (select), drag = left drag (box select),
  *    long press = right click (move / attack / interact).
- *  - Mode "ORD": tap = right click, drag = middle-button drag (rotate camera).
- *  - Two fingers: pinch = zoom (mouse wheel), drag = rotate camera (middle-button drag).
+ *  - Mode "ORD": tap = right click, drag = rotate camera (orbit).
+ *  - Two fingers: the gesture is recognised once and kept until the fingers lift:
+ *    pinch = zoom (mouse wheel), drag together = rotate camera (orbit).
+ * Orbit = middle-button drag, sent as relative motion from the centre of the screen with a
+ * sensitivity setting; when the pointer gets near the screen edge it is re-centred (button
+ * released/pressed again) so the rotation never stops and never jumps.
  * Left joystick = W/A/S/D camera pan. Buttons send Kenshi's default key bindings.
  */
 public class KenshiTouchOverlay extends View {
@@ -41,6 +47,8 @@ public class KenshiTouchOverlay extends View {
         final String label;
         final Action action;
         final XKeycode key;
+        String icon;
+        String caption;
         final RectF rect = new RectF();
         boolean pressed = false;
         boolean latched = false;
@@ -86,11 +94,20 @@ public class KenshiTouchOverlay extends View {
     private Pointer.Button dragButton = null;
     private final Runnable longPressRunnable = this::onLongPress;
 
-    // two finger gesture
+    // two finger gesture: decided once (zoom or orbit), then kept until the fingers lift
+    private enum TwoFinger { UNDECIDED, ZOOM, ORBIT }
     private int secondPointer = -1;
-    private float lastPinchDist;
+    private TwoFinger twoFinger = TwoFinger.UNDECIDED;
+    private float startPinchDist, lastPinchDist;
+    private float startMidX, startMidY;
     private float pinchAccum;
-    private boolean middleDown = false;
+
+    // camera orbit (middle-button drag with relative motion)
+    private boolean orbiting = false;
+    private float orbitLastX, orbitLastY;
+    private float orbitAccX, orbitAccY;
+    private float cameraSensitivity = 1.0f;
+    private boolean invertOrbitY = false;
 
     private Btn wheelRepeatBtn;
     private final Runnable wheelRepeat = new Runnable() {
@@ -132,6 +149,15 @@ public class KenshiTouchOverlay extends View {
         invalidate();
     }
 
+    /** Camera rotation speed, 1 = finger movement equals mouse movement. */
+    public void setCameraSensitivity(float sensitivity) {
+        cameraSensitivity = Math.max(0.2f, Math.min(4.0f, sensitivity));
+    }
+
+    public void setInvertOrbitY(boolean invert) {
+        invertOrbitY = invert;
+    }
+
     public boolean isOverlayHidden() {
         return overlayHidden;
     }
@@ -142,51 +168,55 @@ public class KenshiTouchOverlay extends View {
         invalidate();
     }
 
-    private void add(String label, Action action, XKeycode key) {
-        buttons.add(new Btn(label, action, key));
+    private Btn add(String label, Action action, XKeycode key) {
+        Btn b = new Btn(label, action, key);
+        buttons.add(b);
+        return b;
+    }
+
+    private Btn add(String label, String icon, String caption, Action action, XKeycode key) {
+        Btn b = add(label, action, key);
+        b.icon = icon;
+        b.caption = caption;
+        return b;
     }
 
     private void createButtons() {
         // top bar (Kenshi default bindings)
-        add("ESC", Action.KEY, XKeycode.KEY_ESC);
-        add("SALVA", Action.KEY, XKeycode.KEY_F5);
-        add("CARICA", Action.KEY, XKeycode.KEY_F9);
-        add("INV", Action.KEY, XKeycode.KEY_I);
-        add("PERS", Action.KEY, XKeycode.KEY_C);
-        add("MAPPA", Action.KEY, XKeycode.KEY_M);
-        add("TECH", Action.KEY, XKeycode.KEY_T);
-        add("CRAFT", Action.KEY, XKeycode.KEY_Y);
-        add("COSTR", Action.KEY, XKeycode.KEY_B);
-        add("TUTTI", Action.KEY, XKeycode.KEY_GRAVE);
-        add("TAB", Action.KEY, XKeycode.KEY_TAB);
-        add("UI", Action.KEY, XKeycode.KEY_F7);
-        Btn menu = new Btn("☰", Action.MENU, null); menu.visibleWhenHidden = true; buttons.add(menu);
-        add("⌨", Action.KEYBOARD, null);
-        Btn hide = new Btn("◱", Action.HIDE, null); hide.visibleWhenHidden = true; buttons.add(hide);
+        add("ESC", KenshiIcons.EXIT, "ESC", Action.KEY, XKeycode.KEY_ESC);
+        add("SALVA", KenshiIcons.SAVE, "SALVA", Action.KEY, XKeycode.KEY_F5);
+        add("CARICA", KenshiIcons.LOAD, "CARICA", Action.KEY, XKeycode.KEY_F9);
+        add("INV", KenshiIcons.BAG, "INVENT.", Action.KEY, XKeycode.KEY_I);
+        add("PERS", KenshiIcons.CHAR, "PERSON.", Action.KEY, XKeycode.KEY_C);
+        add("MAPPA", KenshiIcons.MAP, "MAPPA", Action.KEY, XKeycode.KEY_M);
+        add("TECH", KenshiIcons.TECH, "RICERCA", Action.KEY, XKeycode.KEY_T);
+        add("CRAFT", KenshiIcons.CRAFT, "CRAFT", Action.KEY, XKeycode.KEY_Y);
+        add("COSTR", KenshiIcons.BUILD, "COSTRUISCI", Action.KEY, XKeycode.KEY_B);
+        add("TUTTI", KenshiIcons.SQUAD, "TUTTI", Action.KEY, XKeycode.KEY_GRAVE);
+        add("TAB", KenshiIcons.LIST, "TAB", Action.KEY, XKeycode.KEY_TAB);
+        add("UI", KenshiIcons.WINDOW, "UI", Action.KEY, XKeycode.KEY_F7);
+        add("☰", KenshiIcons.MENU, null, Action.MENU, null).visibleWhenHidden = true;
+        add("⌨", KenshiIcons.KEYBOARD, null, Action.KEYBOARD, null);
+        add("◱", KenshiIcons.EYE_OFF, null, Action.HIDE, null).visibleWhenHidden = true;
 
         // squad members
-        add("1", Action.KEY, XKeycode.KEY_1);
-        add("2", Action.KEY, XKeycode.KEY_2);
-        add("3", Action.KEY, XKeycode.KEY_3);
-        add("4", Action.KEY, XKeycode.KEY_4);
-        add("5", Action.KEY, XKeycode.KEY_5);
+        for (int i = 1; i <= 5; i++) add(String.valueOf(i), Action.KEY, XKeycode.valueOf("KEY_" + i));
 
         // camera rotation above joystick
-        add("⟲ Q", Action.KEY, XKeycode.KEY_Q);
-        add("E ⟳", Action.KEY, XKeycode.KEY_E);
+        add("⟲ Q", KenshiIcons.ROT_LEFT, "Q", Action.KEY, XKeycode.KEY_Q);
+        add("E ⟳", KenshiIcons.ROT_RIGHT, "E", Action.KEY, XKeycode.KEY_E);
 
         // right cluster
-        add("PAUSA", Action.KEY, XKeycode.KEY_SPACE);
-        add("▶", Action.KEY, XKeycode.KEY_F2);
-        add("▶▶", Action.KEY, XKeycode.KEY_F3);
-        add("▶▶▶", Action.KEY, XKeycode.KEY_F4);
-        add("ZOOM+", Action.WHEEL_UP, null);
-        add("ZOOM−", Action.WHEEL_DOWN, null);
-        add("SHIFT", Action.STICKY, XKeycode.KEY_SHIFT_L);
+        add("PAUSA", KenshiIcons.PAUSE, "PAUSA", Action.KEY, XKeycode.KEY_SPACE);
+        add("▶", KenshiIcons.PLAY1, null, Action.KEY, XKeycode.KEY_F2);
+        add("▶▶", KenshiIcons.PLAY2, null, Action.KEY, XKeycode.KEY_F3);
+        add("▶▶▶", KenshiIcons.PLAY3, null, Action.KEY, XKeycode.KEY_F4);
+        add("ZOOM+", KenshiIcons.ZOOM_IN, null, Action.WHEEL_UP, null);
+        add("ZOOM−", KenshiIcons.ZOOM_OUT, null, Action.WHEEL_DOWN, null);
+        add("SHIFT", KenshiIcons.SHIFT, "SHIFT", Action.STICKY, XKeycode.KEY_SHIFT_L);
         add("CTRL", Action.STICKY, XKeycode.KEY_CTRL_L);
         add("ALT", Action.KEY, XKeycode.KEY_ALT_L);
-        modeBtn = new Btn("SEL", Action.MODE, null);
-        buttons.add(modeBtn);
+        modeBtn = add("SEL", KenshiIcons.CURSOR, "SELEZ.", Action.MODE, null);
     }
 
     private Btn find(String label) {
@@ -209,7 +239,7 @@ public class KenshiTouchOverlay extends View {
         // top bar: from the left
         String[] topBar = {"ESC", "SALVA", "CARICA", "INV", "PERS", "MAPPA", "TECH", "CRAFT", "COSTR", "TUTTI", "TAB", "UI"};
         float bw = u * 1.35f;
-        float bh = u * 0.8f;
+        float bh = u * 0.95f;
         float x = gap + 4 * density;
         for (String l : topBar) {
             find(l).rect.set(x, top, x + bw, top + bh);
@@ -260,39 +290,131 @@ public class KenshiTouchOverlay extends View {
 
     // ---- drawing -------------------------------------------------------------------------
 
+    // Kenshi-like palette: dark leather/rust panels, worn bone lines, rust-orange highlight
+    private static final int PANEL = Color.rgb(34, 27, 20);
+    private static final int BONE = Color.rgb(222, 206, 172);
+    private static final int RUST = Color.rgb(184, 98, 40);
+    private final Path shape = new Path();
+    private final Typeface captionFont = Typeface.create("sans-serif-condensed", Typeface.BOLD);
+
+    private static int withAlpha(int color, int a) {
+        return Color.argb(Math.max(0, Math.min(255, a)), Color.red(color), Color.green(color), Color.blue(color));
+    }
+
+    /** Rectangle with cut corners (chamfers). */
+    private void chamfer(RectF r, float cut) {
+        cut = Math.min(cut, Math.min(r.width(), r.height()) / 3);
+        shape.reset();
+        shape.moveTo(r.left + cut, r.top);
+        shape.lineTo(r.right - cut, r.top);
+        shape.lineTo(r.right, r.top + cut);
+        shape.lineTo(r.right, r.bottom - cut);
+        shape.lineTo(r.right - cut, r.bottom);
+        shape.lineTo(r.left + cut, r.bottom);
+        shape.lineTo(r.left, r.bottom - cut);
+        shape.lineTo(r.left, r.top + cut);
+        shape.close();
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
-        text.setTextSize(13 * density * scale);
-        stroke.setStrokeWidth(1.5f * density);
-        float radius = 8 * density * scale;
+        float cut = 7 * density * scale;
+        float inset = 2.5f * density * scale;
+        RectF inner = new RectF();
 
         for (Btn b : buttons) {
             if (overlayHidden && !b.visibleWhenHidden) continue;
             boolean active = b.pressed || b.latched || (b.action == Action.MODE && orderMode);
-            fill.setColor(active ? Color.argb(alpha, 230, 160, 60) : Color.argb((int)(alpha * 0.55f), 20, 20, 20));
-            stroke.setColor(Color.argb(alpha, 230, 220, 200));
-            canvas.drawRoundRect(b.rect, radius, radius, fill);
-            canvas.drawRoundRect(b.rect, radius, radius, stroke);
-            text.setColor(Color.argb(Math.min(255, alpha + 80), 255, 255, 255));
-            String label = b.action == Action.MODE ? (orderMode ? "ORD" : "SEL") : b.label;
-            if (overlayHidden && b.action == Action.HIDE) label = "◳";
-            canvas.drawText(label, b.rect.centerX(), b.rect.centerY() - (text.descent() + text.ascent()) / 2, text);
+            RectF r = b.rect;
+
+            // panel + double border (outer bone line, faint inner line)
+            chamfer(r, cut);
+            fill.setStyle(Paint.Style.FILL);
+            fill.setColor(active ? withAlpha(RUST, alpha) : withAlpha(PANEL, (int)(alpha * 0.8f)));
+            canvas.drawPath(shape, fill);
+            stroke.setStrokeWidth(1.6f * density);
+            stroke.setColor(withAlpha(BONE, alpha));
+            canvas.drawPath(shape, stroke);
+            inner.set(r.left + inset, r.top + inset, r.right - inset, r.bottom - inset);
+            chamfer(inner, cut - inset * 0.6f);
+            stroke.setStrokeWidth(0.8f * density);
+            stroke.setColor(withAlpha(BONE, (int)(alpha * 0.35f)));
+            canvas.drawPath(shape, stroke);
+
+            int fg = active ? withAlpha(Color.rgb(250, 240, 220), Math.min(255, alpha + 90)) : withAlpha(BONE, Math.min(255, alpha + 90));
+            String icon = b.icon;
+            String caption = b.caption;
+            if (b.action == Action.MODE) {
+                icon = orderMode ? KenshiIcons.TARGET : KenshiIcons.CURSOR;
+                caption = orderMode ? "ORDINI" : "SELEZ.";
+            }
+            if (b.action == Action.HIDE && overlayHidden) icon = KenshiIcons.EYE;
+
+            if (icon != null) {
+                float captionSize = 8.5f * density * scale;
+                boolean withCaption = caption != null && r.height() > 30 * density * scale;
+                float iconSize = Math.min(r.width(), r.height()) * (withCaption ? 0.5f : 0.62f);
+                float iconCY = withCaption ? r.top + r.height() * 0.4f : r.centerY();
+                stroke.setColor(fg);
+                fill.setColor(fg);
+                KenshiIcons.draw(canvas, icon, r.centerX(), iconCY, iconSize, stroke, fill);
+                if (withCaption) {
+                    text.setTypeface(captionFont);
+                    text.setTextSize(captionSize);
+                    text.setLetterSpacing(0.06f);
+                    text.setColor(fg);
+                    float maxW = r.width() - 2 * inset;
+                    while (text.measureText(caption) > maxW && text.getTextSize() > 5 * density) text.setTextSize(text.getTextSize() - 0.5f * density);
+                    canvas.drawText(caption, r.centerX(), r.bottom - inset - 3 * density * scale, text);
+                }
+            }
+            else {
+                text.setTypeface(captionFont);
+                text.setLetterSpacing(0.04f);
+                text.setTextSize(14 * density * scale);
+                text.setColor(fg);
+                canvas.drawText(b.label, r.centerX(), r.centerY() - (text.descent() + text.ascent()) / 2, text);
+            }
         }
 
-        if (!overlayHidden) {
-            fill.setColor(Color.argb((int)(alpha * 0.35f), 20, 20, 20));
-            canvas.drawCircle(stickCX, stickCY, stickR, fill);
-            stroke.setColor(Color.argb(alpha, 230, 220, 200));
-            canvas.drawCircle(stickCX, stickCY, stickR, stroke);
-            fill.setColor(Color.argb(alpha, 230, 160, 60));
-            canvas.drawCircle(knobX, knobY, stickR * 0.42f, fill);
-            text.setColor(Color.argb(Math.min(255, alpha + 60), 255, 255, 255));
-            text.setTextSize(11 * density * scale);
-            canvas.drawText("W", stickCX, stickCY - stickR * 0.7f, text);
-            canvas.drawText("S", stickCX, stickCY + stickR * 0.82f, text);
-            canvas.drawText("A", stickCX - stickR * 0.78f, stickCY + 4 * density, text);
-            canvas.drawText("D", stickCX + stickR * 0.78f, stickCY + 4 * density, text);
+        if (!overlayHidden) drawStick(canvas);
+    }
+
+    private void drawStick(Canvas canvas) {
+        fill.setStyle(Paint.Style.FILL);
+        fill.setColor(withAlpha(PANEL, (int)(alpha * 0.55f)));
+        canvas.drawCircle(stickCX, stickCY, stickR, fill);
+        stroke.setStrokeWidth(1.6f * density);
+        stroke.setColor(withAlpha(BONE, alpha));
+        canvas.drawCircle(stickCX, stickCY, stickR, stroke);
+        stroke.setStrokeWidth(0.8f * density);
+        stroke.setColor(withAlpha(BONE, (int)(alpha * 0.35f)));
+        canvas.drawCircle(stickCX, stickCY, stickR * 0.9f, stroke);
+
+        // direction notches (W/A/S/D), lit while the key is held
+        float t = stickR * 0.11f, d = stickR * 0.72f;
+        boolean[] on = {keyW, keyD, keyS, keyA};
+        for (int i = 0; i < 4; i++) {
+            double a = Math.toRadians(-90 + i * 90);
+            float px = stickCX + (float)Math.cos(a) * d, py = stickCY + (float)Math.sin(a) * d;
+            float tx = (float)Math.cos(a), ty = (float)Math.sin(a);
+            shape.reset();
+            shape.moveTo(px + tx * t * 1.4f, py + ty * t * 1.4f);
+            shape.lineTo(px - ty * t * 1.3f - tx * t * 0.6f, py + tx * t * 1.3f - ty * t * 0.6f);
+            shape.lineTo(px + ty * t * 1.3f - tx * t * 0.6f, py - tx * t * 1.3f - ty * t * 0.6f);
+            shape.close();
+            fill.setColor(on[i] ? withAlpha(RUST, Math.min(255, alpha + 60)) : withAlpha(BONE, (int)(alpha * 0.8f)));
+            canvas.drawPath(shape, fill);
         }
+
+        // knob: rust disc with a bone ring
+        float kr = stickR * 0.4f;
+        fill.setColor(withAlpha(RUST, alpha));
+        canvas.drawCircle(knobX, knobY, kr, fill);
+        stroke.setStrokeWidth(1.6f * density);
+        stroke.setColor(withAlpha(BONE, alpha));
+        canvas.drawCircle(knobX, knobY, kr, stroke);
+        canvas.drawCircle(knobX, knobY, kr * 0.45f, stroke);
     }
 
     // ---- input ---------------------------------------------------------------------------
@@ -517,21 +639,30 @@ public class KenshiTouchOverlay extends View {
             if (j < 0) return;
             float x2 = event.getX(j), y2 = event.getY(j);
             float dist = (float)Math.hypot(x2 - x, y2 - y);
-            float diff = dist - lastPinchDist;
-            lastPinchDist = dist;
-            pinchAccum += diff;
-            float step = 28 * density;
-            while (pinchAccum > step) { wheel(true); pinchAccum -= step; }
-            while (pinchAccum < -step) { wheel(false); pinchAccum += step; }
-            if (Math.abs(diff) < 4 * density) {
-                // midpoint drag rotates the camera (middle mouse drag)
-                float mx = (x + x2) / 2, my = (y + y2) / 2;
-                if (!middleDown) {
-                    xServer.injectPointerButtonPress(Pointer.Button.BUTTON_MIDDLE);
-                    middleDown = true;
+            float mx = (x + x2) / 2, my = (y + y2) / 2;
+
+            if (twoFinger == TwoFinger.UNDECIDED) {
+                float pinch = Math.abs(dist - startPinchDist);
+                float pan = (float)Math.hypot(mx - startMidX, my - startMidY);
+                if (pinch > 22 * density && pinch > pan) {
+                    twoFinger = TwoFinger.ZOOM;
+                    lastPinchDist = dist;
+                    pinchAccum = 0;
                 }
-                movePointer(mx, my);
+                else if (pan > 14 * density) {
+                    twoFinger = TwoFinger.ORBIT;
+                    beginOrbit(mx, my);
+                }
+                return;
             }
+            if (twoFinger == TwoFinger.ZOOM) {
+                pinchAccum += dist - lastPinchDist;
+                lastPinchDist = dist;
+                float step = 26 * density;
+                while (pinchAccum > step) { wheel(true); pinchAccum -= step; }
+                while (pinchAccum < -step) { wheel(false); pinchAccum += step; }
+            }
+            else updateOrbit(mx, my);
             return;
         }
 
@@ -540,15 +671,74 @@ public class KenshiTouchOverlay extends View {
         if (!dragging && Math.hypot(x - downX, y - downY) > slop) {
             dragging = true;
             handler.removeCallbacks(longPressRunnable);
-            dragButton = orderMode ? Pointer.Button.BUTTON_MIDDLE : Pointer.Button.BUTTON_LEFT;
-            xServer.injectPointerButtonPress(dragButton);
+            if (orderMode) {
+                beginOrbit(x, y);
+            }
+            else {
+                dragButton = Pointer.Button.BUTTON_LEFT;
+                xServer.injectPointerButtonPress(dragButton);
+            }
         }
-        movePointer(x, y);
+        if (orbiting) updateOrbit(x, y);
+        else movePointer(x, y);
+    }
+
+    // ---- camera orbit ----------------------------------------------------------------------
+
+    private void beginOrbit(float touchX, float touchY) {
+        if (orbiting) return;
+        orbiting = true;
+        orbitLastX = touchX;
+        orbitLastY = touchY;
+        orbitAccX = orbitAccY = 0;
+        recenterPointer();
+        xServer.injectPointerButtonPress(Pointer.Button.BUTTON_MIDDLE);
+    }
+
+    private void recenterPointer() {
+        xServer.injectPointerMove(xServer.screenInfo.width / 2, xServer.screenInfo.height / 2);
+    }
+
+    private void updateOrbit(float touchX, float touchY) {
+        if (!orbiting) return;
+        // finger pixels -> game pixels, times the sensitivity
+        float k = cameraSensitivity * xServer.screenInfo.width / Math.max(1, getWidth()) * 1.3f;
+        orbitAccX += (touchX - orbitLastX) * k;
+        orbitAccY += (touchY - orbitLastY) * k * (invertOrbitY ? -1 : 1);
+        orbitLastX = touchX;
+        orbitLastY = touchY;
+        int dx = (int)orbitAccX, dy = (int)orbitAccY;
+        if (dx == 0 && dy == 0) return;
+        orbitAccX -= dx;
+        orbitAccY -= dy;
+
+        // relative to where the pointer is now (the game may warp it), so no jumps
+        int sw = xServer.screenInfo.width, sh = xServer.screenInfo.height;
+        int px = xServer.pointer.getX() + dx, py = xServer.pointer.getY() + dy;
+        int marginX = sw / 8, marginY = sh / 8;
+        if (px < marginX || px > sw - marginX || py < marginY || py > sh - marginY) {
+            // near the edge: re-grab from the centre so the rotation can continue
+            xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_MIDDLE);
+            recenterPointer();
+            xServer.injectPointerButtonPress(Pointer.Button.BUTTON_MIDDLE);
+            px = sw / 2 + dx;
+            py = sh / 2 + dy;
+        }
+        xServer.injectPointerMove(px, py);
+    }
+
+    private void endOrbit() {
+        if (!orbiting) return;
+        orbiting = false;
+        xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_MIDDLE);
     }
 
     private void endGameTouch(float x, float y) {
         handler.removeCallbacks(longPressRunnable);
-        if (dragButton != null) {
+        if (orbiting) {
+            endOrbit();
+        }
+        else if (dragButton != null) {
             movePointer(x, y);
             xServer.injectPointerButtonRelease(dragButton);
             dragButton = null;
@@ -567,21 +757,24 @@ public class KenshiTouchOverlay extends View {
             xServer.injectPointerButtonRelease(dragButton);
             dragButton = null;
         }
+        endOrbit();
         secondPointer = pid;
+        twoFinger = TwoFinger.UNDECIDED;
         int i = event.findPointerIndex(gamePointer), j = event.findPointerIndex(pid);
         if (i >= 0 && j >= 0) {
-            lastPinchDist = (float)Math.hypot(event.getX(j) - event.getX(i), event.getY(j) - event.getY(i));
+            float x1 = event.getX(i), y1 = event.getY(i), x2 = event.getX(j), y2 = event.getY(j);
+            startPinchDist = lastPinchDist = (float)Math.hypot(x2 - x1, y2 - y1);
+            startMidX = (x1 + x2) / 2;
+            startMidY = (y1 + y2) / 2;
         }
         pinchAccum = 0;
         dragging = true; // no click on release
     }
 
     private void endTwoFinger() {
-        if (middleDown) {
-            xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_MIDDLE);
-            middleDown = false;
-        }
+        endOrbit();
         secondPointer = -1;
+        twoFinger = TwoFinger.UNDECIDED;
     }
 
     public void releaseAll() {

@@ -83,6 +83,12 @@ public class KenshiSettings {
     public float getOverlayOpacity() { return prefs.getFloat("overlay_opacity", 0.55f); }
     public void setOverlayOpacity(float v) { prefs.edit().putFloat("overlay_opacity", v).apply(); }
 
+    public float getCameraSensitivity() { return prefs.getFloat("camera_sensitivity", 1.0f); }
+    public void setCameraSensitivity(float v) { prefs.edit().putFloat("camera_sensitivity", v).apply(); }
+
+    public boolean isInvertCameraY() { return bool("invert_camera_y", false); }
+    public void setInvertCameraY(boolean v) { put("invert_camera_y", v); }
+
     public float getOverlayScale() { return prefs.getFloat("overlay_scale", 1.0f); }
     public void setOverlayScale(float v) { prefs.edit().putFloat("overlay_scale", v).apply(); }
 

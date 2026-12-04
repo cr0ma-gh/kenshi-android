@@ -9,7 +9,7 @@
     <color name="kenshi_ok">#8BC34A</color>
     <color name="kenshi_warn">#EF8A50</color>
 
-    <string name="kenshi_touch_help">• Joystick sinistro: muove la telecamera (WASD) · Q/E ruotano\n• Tocco = click sinistro (seleziona) · trascina = selezione a riquadro\n• Tocco prolungato = click destro (muovi/attacca/interagisci)\n• Pulsante SEL/ORD: in ORD il tocco è un click destro e il trascinamento ruota la telecamera\n• Due dita: pizzica = zoom, trascina = ruota la telecamera\n• SHIFT e CTRL restano premuti finché non li tocchi di nuovo\n• ◱ nasconde l\'overlay (resta il touchpad classico di Winlator) · ☰ apre il menu</string>
+    <string name="kenshi_touch_help">• Joystick sinistro: muove la telecamera (WASD) · Q/E ruotano\n• Tocco = click sinistro (seleziona) · trascina = selezione a riquadro\n• Tocco prolungato = click destro (muovi/attacca/interagisci)\n• Pulsante Selez./Ordini: in Ordini il tocco è un click destro e il trascinamento ruota la telecamera\n• Due dita: allontana/avvicina = zoom, trascina insieme = ruota la telecamera (il gesto si decide all\'inizio)\n• SHIFT e CTRL restano premuti finché non li tocchi di nuovo\n• L\'occhio barrato nasconde l\'overlay (resta il touchpad classico di Winlator) · ☰ apre il menu</string>
     <string name="kenshi_footer">Uso personale. Kenshi non è incluso: serve una tua copia del gioco installata in una cartella del telefono (consigliata la versione GOG senza DRM). Basato su Winlator (LGPL-2.1) di brunodev85, Wine, Box64, DXVK, Mesa.</string>
 
     <style name="KenshiCard">

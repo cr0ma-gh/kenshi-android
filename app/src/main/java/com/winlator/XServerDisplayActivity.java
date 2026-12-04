@@ -650,6 +650,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             kenshiOverlay = new KenshiTouchOverlay(this, xServer);
             kenshiOverlay.setOpacity(kenshiSettings.getOverlayOpacity());
             kenshiOverlay.setButtonScale(kenshiSettings.getOverlayScale());
+            kenshiOverlay.setCameraSensitivity(kenshiSettings.getCameraSensitivity());
+            kenshiOverlay.setInvertOrbitY(kenshiSettings.isInvertCameraY());
             kenshiOverlay.setOverlayHidden(!kenshiSettings.isShowOverlay());
             kenshiOverlay.setListener(new KenshiTouchOverlay.Listener() {
                 @Override

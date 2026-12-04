@@ -49,7 +49,8 @@ public class KenshiActivity extends AppCompatActivity {
     private TextView tvDir, tvStatus, tvBigCores;
     private Spinner sResolution, sRenderer, sDXVK, sFps, sHud, sBox64, sAudio;
     private Switch swForceFullscreen, swPatchCfg, swBigCores, swDynaCache, swShowOverlay, swDebugLog, swCopyData;
-    private SeekBar sbOpacity, sbScale;
+    private SeekBar sbOpacity, sbScale, sbCameraSensitivity;
+    private Switch swInvertCameraY;
     private EditText etExtraEnv;
 
     private static final String[] RENDERER_LABELS = {
@@ -192,6 +193,8 @@ public class KenshiActivity extends AppCompatActivity {
         swCopyData = findViewById(R.id.SWCopyData);
         sbOpacity = findViewById(R.id.SBOpacity);
         sbScale = findViewById(R.id.SBScale);
+        sbCameraSensitivity = findViewById(R.id.SBCameraSensitivity);
+        swInvertCameraY = findViewById(R.id.SWInvertCameraY);
         etExtraEnv = findViewById(R.id.ETExtraEnv);
 
         tvBigCores.setText("Core usati: " + KenshiSetup.getBigCoresList() + "  (su Pixel 9: Cortex-X4 + 3× A720)");
@@ -238,6 +241,9 @@ public class KenshiActivity extends AppCompatActivity {
         swCopyData.setChecked(settings.isCopyData());
         sbOpacity.setProgress((int)(settings.getOverlayOpacity() * 100) - 10);
         sbScale.setProgress((int)((settings.getOverlayScale() - 0.6f) * 100));
+        // 0.2 .. 4.0 in steps of 0.1
+        sbCameraSensitivity.setProgress(Math.round(settings.getCameraSensitivity() * 10) - 2);
+        swInvertCameraY.setChecked(settings.isInvertCameraY());
         etExtraEnv.setText(settings.getExtraEnvVars());
     }
 
@@ -258,6 +264,8 @@ public class KenshiActivity extends AppCompatActivity {
         settings.setCopyData(swCopyData.isChecked());
         settings.setOverlayOpacity((sbOpacity.getProgress() + 10) / 100f);
         settings.setOverlayScale(0.6f + sbScale.getProgress() / 100f);
+        settings.setCameraSensitivity((sbCameraSensitivity.getProgress() + 2) / 10f);
+        settings.setInvertCameraY(swInvertCameraY.isChecked());
         settings.setExtraEnvVars(etExtraEnv.getText().toString());
     }
 
