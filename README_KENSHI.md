@@ -46,6 +46,11 @@ una copia "ombra" in memoria interna: copia solo `.exe`/`.dll` (poche centinaia 
 salvataggi e mod restano nella tua cartella e sono solo collegati. Dal secondo avvio la copia è
 incrementale (solo i file cambiati).
 
+Nella copia ombra viene aggiunto anche il runtime **MFC di Visual C++ 2010** (`mfc100u.dll` ecc., dal
+redistributable ufficiale Microsoft x64 SP1): `kenshi_x64.exe` lo richiede ma il componente `vcrun2010` di
+Winlator non lo contiene, e senza di esso Wine chiude il gioco dopo pochi secondi
+(`mfc100u.dll not found`, status `c0000135`). La tua cartella di Kenshi non viene modificata.
+
 ## Overlay touch
 
 | Comando | Azione |

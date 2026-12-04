@@ -23,6 +23,7 @@ import java.util.Locale;
  * The sync is incremental: only binaries whose size or date changed are copied again.
  */
 public abstract class KenshiMirror {
+    private static final String[] RUNTIME_DLLS = {"mfc100u.dll", "mfc100.dll", "mfcm100u.dll", "mfcm100.dll"};
     private static final String[] BINARY_EXTENSIONS = {".exe", ".dll", ".asi", ".drv", ".ocx", ".ax", ".cpl", ".sys"};
 
     public interface ProgressListener {
@@ -54,11 +55,50 @@ public abstract class KenshiMirror {
             HashMap<File, Boolean> cache = new HashMap<>();
             int[] copied = {0};
             syncDir(srcDir, dstDir, cache, listener, copied);
+            installRuntimeDlls(context, dstDir, listener);
             return dstDir;
         }
         catch (IOException e) {
             e.printStackTrace();
             return null;
+        }
+    }
+
+    /**
+     * kenshi_x64.exe imports mfc100u.dll (Visual C++ 2010 MFC), which Winlator's vcrun2010
+     * component does not ship: without it Wine fails with "mfc100u.dll not found" (c0000135)
+     * and the game closes a few seconds after start. The MFC runtime (from Microsoft's
+     * VC++ 2010 SP1 x64 redistributable) is placed next to the exe, where Wine looks first.
+     * DLLs already present in the user's install folder are left alone.
+     */
+    private static void installRuntimeDlls(Context context, File dstDir, ProgressListener listener) {
+        for (String name : RUNTIME_DLLS) {
+            if (new File(dstDir, name).isFile()) continue;
+            if (listener != null) listener.onProgress("runtime Visual C++ 2010 (MFC)", 0);
+            File tmp = new File(context.getCacheDir(), "kenshi_runtime");
+            try {
+                deleteRecursive(tmp);
+            }
+            catch (IOException e) {}
+            tmp.mkdirs();
+            if (com.winlator.core.TarCompressorUtils.extract(com.winlator.core.TarCompressorUtils.Type.ZSTD, context, "kenshi/mfc100_x64.tzst", tmp)) {
+                File[] files = tmp.listFiles();
+                if (files != null) {
+                    for (File f : files) {
+                        File d = new File(dstDir, f.getName());
+                        // replace only missing files or our own symlinks, never a DLL shipped with the game
+                        if (Files.isSymbolicLink(d.toPath()) || !d.exists()) {
+                            d.delete();
+                            f.renameTo(d);
+                        }
+                    }
+                }
+            }
+            try {
+                deleteRecursive(tmp);
+            }
+            catch (IOException e) {}
+            return;
         }
     }
 
