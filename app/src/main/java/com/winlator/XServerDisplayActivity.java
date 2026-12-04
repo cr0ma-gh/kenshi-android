@@ -174,7 +174,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         kenshiMode = getIntent().getBooleanExtra("kenshi_mode", false);
         if (kenshiMode) {
             kenshiSettings = new KenshiSettings(this);
-            if (kenshiSettings.isDebugLog()) com.winlator.kenshi.KenshiDiagnostics.start();
+            if (kenshiSettings.isDebugLog()) com.winlator.kenshi.KenshiDiagnostics.start(this);
             menu.findItem(R.id.menu_item_input_controls).setTitle("Overlay touch on/off");
             menu.findItem(R.id.menu_item_magnifier).setVisible(false);
             menu.findItem(R.id.menu_item_pip_mode).setVisible(false);

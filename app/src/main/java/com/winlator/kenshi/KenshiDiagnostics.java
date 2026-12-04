@@ -21,13 +21,23 @@ public abstract class KenshiDiagnostics {
     private static java.lang.Process logcatProcess;
     private static boolean enabled = false;
 
+    private static String appVersion = "?";
+
+    public static synchronized void start(android.content.Context context) {
+        try {
+            appVersion = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
+        }
+        catch (Exception e) {}
+        start();
+    }
+
     public static synchronized void start() {
         if (enabled) return;
         enabled = true;
         File dir = KenshiMirror.getLogsDir();
         new File(dir, "session.txt").delete();
         new File(dir, "java_crash.txt").delete();
-        event("session start, pid " + Process.myPid());
+        event("session start, pid " + Process.myPid() + ", app " + appVersion);
 
         try {
             Runtime.getRuntime().exec(new String[]{"logcat", "-c"}).waitFor();
