@@ -43,6 +43,7 @@ public abstract class KenshiMirror {
     /** Name of the game assets folder that can be copied whole into private storage. */
     private static final String DATA_DIR = "data";
     private static final String DATA_MARKER = ".data_copied";
+    private static final String DATA_MARKER_VERSION = "v2";
     private static final long FREE_SPACE_MARGIN = 1024L * 1024 * 1024;
 
     /** Result message of the last data copy (for a toast), or null. */
@@ -154,7 +155,15 @@ public abstract class KenshiMirror {
             }
             return false;
         }
-        if (marker.isFile() && isRealDir) return true;
+        if (isRealDir && isCompleteCopy(marker)) return true;
+        if (isRealDir && !copying.isFile()) {
+            // a real folder that is not (or not reliably) our copy: an older mirror whose "data"
+            // held binaries, i.e. a folder of symlinks to shared storage. Remove it (links are
+            // not followed) and copy from scratch, otherwise the links would be taken as copies.
+            deleteRecursive(dstData);
+            marker.delete();
+            isRealDir = false;
+        }
 
         ArrayList<File> files = new ArrayList<>();
         long total = listFiles(srcData, files);
@@ -179,6 +188,8 @@ public abstract class KenshiMirror {
         for (File f : files) {
             Path rel = srcRoot.relativize(f.toPath());
             File d = dstRoot.resolve(rel).toFile();
+            // never write through a link into the user's install folder
+            if (Files.isSymbolicLink(d.toPath())) Files.delete(d.toPath());
             if (f.isDirectory()) {
                 if (!d.isDirectory() && !d.mkdirs()) throw new IOException("mkdir " + d);
                 continue;
@@ -198,10 +209,19 @@ public abstract class KenshiMirror {
                 lastReport = done;
             }
         }
-        Files.write(marker.toPath(), String.valueOf(total).getBytes());
+        Files.write(marker.toPath(), (DATA_MARKER_VERSION + " " + total).getBytes());
         copying.delete();
         lastDataMessage = String.format(Locale.ITALIAN, "Dati di gioco copiati in memoria interna (%.1f GB)", total / 1e9);
         return true;
+    }
+
+    private static boolean isCompleteCopy(File marker) {
+        try {
+            return marker.isFile() && new String(Files.readAllBytes(marker.toPath())).startsWith(DATA_MARKER_VERSION + " ");
+        }
+        catch (IOException e) {
+            return false;
+        }
     }
 
     /** Collects all files and folders below dir (folders before their content); returns the total size. */
@@ -226,7 +246,7 @@ public abstract class KenshiMirror {
 
     /** True if the mirror holds a complete copy of the game data folder. */
     public static boolean isDataCopied(Context context) {
-        return new File(getMirrorDir(context), DATA_MARKER).isFile();
+        return isCompleteCopy(new File(getMirrorDir(context), DATA_MARKER));
     }
 
     /** Forces the next launch to re-check the copied data against the install folder. */
