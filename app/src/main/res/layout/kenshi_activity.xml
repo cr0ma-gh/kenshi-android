@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/kenshi_bg"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="KENSHI"
+            android:textColor="@color/kenshi_accent"
+            android:textSize="38sp"
+            android:letterSpacing="0.3"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:text="Launcher personale · motore Winlator 11.2 (Wine + Box64)"
+            android:textColor="@color/kenshi_text_dim"
+            android:textSize="13sp" />
+
+        <!-- install folder -->
+        <LinearLayout style="@style/KenshiCard">
+            <TextView style="@style/KenshiSectionTitle" android:text="Cartella di installazione" />
+            <TextView
+                android:id="@+id/TVKenshiDir"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/kenshi_text"
+                android:textSize="14sp" />
+            <TextView
+                android:id="@+id/TVKenshiStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textSize="13sp" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+                <Button
+                    android:id="@+id/BTPickFolder"
+                    style="@style/KenshiButton"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:text="Scegli cartella" />
+                <Button
+                    android:id="@+id/BTManualPath"
+                    style="@style/KenshiButton"
+                    android:layout_width="0dp"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:text="Percorso manuale" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/BTPlay"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:layout_marginTop="14dp"
+            android:backgroundTint="@color/kenshi_accent"
+            android:text="GIOCA"
+            android:textColor="#1A120A"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/BTOriginalLauncher"
+            style="@style/KenshiButton"
+            android:layout_width="match_parent"
+            android:layout_marginTop="6dp"
+            android:text="Avvia il launcher originale di Kenshi (primo avvio / opzioni)" />
+
+        <!-- graphics -->
+        <LinearLayout style="@style/KenshiCard">
+            <TextView style="@style/KenshiSectionTitle" android:text="Grafica" />
+            <TextView style="@style/KenshiLabel" android:text="Risoluzione" />
+            <Spinner android:id="@+id/SResolution" style="@style/KenshiSpinner" />
+            <TextView style="@style/KenshiLabel" android:text="Renderer" />
+            <Spinner android:id="@+id/SRenderer" style="@style/KenshiSpinner" />
+            <TextView style="@style/KenshiLabel" android:text="Versione DXVK" />
+            <Spinner android:id="@+id/SDXVKVersion" style="@style/KenshiSpinner" />
+            <TextView style="@style/KenshiLabel" android:text="Limite FPS (DXVK)" />
+            <Spinner android:id="@+id/SFpsLimit" style="@style/KenshiSpinner" />
+            <TextView style="@style/KenshiLabel" android:text="HUD prestazioni" />
+            <Spinner android:id="@+id/SHudMode" style="@style/KenshiSpinner" />
+            <Switch android:id="@+id/SWForceFullscreen" style="@style/KenshiSwitch" android:text="Forza schermo intero" />
+            <Switch android:id="@+id/SWPatchCfg" style="@style/KenshiSwitch" android:text="Adatta kenshi.cfg (risoluzione, fullscreen, VSync off)" />
+        </LinearLayout>
+
+        <!-- performance -->
+        <LinearLayout style="@style/KenshiCard">
+            <TextView style="@style/KenshiSectionTitle" android:text="Prestazioni" />
+            <TextView style="@style/KenshiLabel" android:text="Preset Box64 (traduzione x86 → ARM)" />
+            <Spinner android:id="@+id/SBox64Preset" style="@style/KenshiSpinner" />
+            <Switch android:id="@+id/SWBigCores" style="@style/KenshiSwitch" android:text="Usa solo i core ad alte prestazioni" />
+            <TextView
+                android:id="@+id/TVBigCores"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/kenshi_text_dim"
+                android:textSize="12sp" />
+            <Switch android:id="@+id/SWDynaCache" style="@style/KenshiSwitch" android:text="Box64 DynaCache (meno stuttering dal 2° avvio, sperimentale)" />
+            <TextView style="@style/KenshiLabel" android:text="Audio" />
+            <Spinner android:id="@+id/SAudio" style="@style/KenshiSpinner" />
+            <TextView style="@style/KenshiLabel" android:text="Variabili d'ambiente extra (NOME=valore separate da spazio)" />
+            <EditText
+                android:id="@+id/ETExtraEnv"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="es. DXVK_HUD=fps"
+                android:inputType="text"
+                android:textColor="@color/kenshi_text"
+                android:textColorHint="@color/kenshi_text_dim"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <!-- touch -->
+        <LinearLayout style="@style/KenshiCard">
+            <TextView style="@style/KenshiSectionTitle" android:text="Controlli touch" />
+            <Switch android:id="@+id/SWShowOverlay" style="@style/KenshiSwitch" android:text="Mostra l'overlay all'avvio" />
+            <TextView style="@style/KenshiLabel" android:text="Opacità overlay" />
+            <SeekBar android:id="@+id/SBOpacity" android:layout_width="match_parent" android:layout_height="36dp" android:max="90" />
+            <TextView style="@style/KenshiLabel" android:text="Dimensione pulsanti" />
+            <SeekBar android:id="@+id/SBScale" android:layout_width="match_parent" android:layout_height="36dp" android:max="100" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="@string/kenshi_touch_help"
+                android:textColor="@color/kenshi_text_dim"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- maintenance -->
+        <LinearLayout style="@style/KenshiCard">
+            <TextView style="@style/KenshiSectionTitle" android:text="Manutenzione" />
+            <Button android:id="@+id/BTRestoreCfg" style="@style/KenshiButton" android:layout_width="match_parent" android:text="Ripristina kenshi.cfg originale" />
+            <Button android:id="@+id/BTResetPrefix" style="@style/KenshiButton" android:layout_width="match_parent" android:text="Ricrea il prefisso Wine" />
+            <Button android:id="@+id/BTReinstall" style="@style/KenshiButton" android:layout_width="match_parent" android:text="Reinstalla i file di sistema" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/kenshi_footer"
+            android:textColor="@color/kenshi_text_dim"
+            android:textSize="11sp" />
+    </LinearLayout>
+</ScrollView>

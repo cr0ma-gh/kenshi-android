@@ -1,0 +1,358 @@
+package com.winlator.kenshi;
+
+import android.Manifest;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.text.InputType;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.SeekBar;
+import android.widget.Spinner;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+
+import com.winlator.R;
+import com.winlator.XServerDisplayActivity;
+import com.winlator.container.Container;
+import com.winlator.container.ContainerManager;
+import com.winlator.core.AppUtils;
+import com.winlator.core.Callback;
+import com.winlator.core.LocaleHelper;
+import com.winlator.core.PreloaderDialog;
+import com.winlator.xenvironment.RootFSInstaller;
+
+import java.io.File;
+
+/** The only screen of the app: pick the Kenshi folder, tweak settings, play. */
+public class KenshiActivity extends AppCompatActivity {
+    private static final int REQUEST_PERMISSIONS = 1;
+    private static final int REQUEST_PICK_FOLDER = 2;
+
+    private KenshiSettings settings;
+    private PreloaderDialog preloaderDialog;
+    private boolean systemReady = false;
+
+    private TextView tvDir, tvStatus, tvBigCores;
+    private Spinner sResolution, sRenderer, sDXVK, sFps, sHud, sBox64, sAudio;
+    private Switch swForceFullscreen, swPatchCfg, swBigCores, swDynaCache, swShowOverlay;
+    private SeekBar sbOpacity, sbScale;
+    private EditText etExtraEnv;
+
+    private static final String[] RENDERER_LABELS = {
+        "Auto (Vortek su Mali, Turnip su Adreno)",
+        "DXVK + Vortek (Vulkan – consigliato Pixel/Mali)",
+        "WineD3D + Gladio (OpenGL)",
+        "WineD3D + Zink (OpenGL su Vulkan)",
+        "DXVK + Turnip (solo GPU Adreno)"
+    };
+    private static final String[] DXVK_LABELS = {"Auto", "2.4.1", "1.10.3 (più compatibile)"};
+    private static final String[] FPS_LABELS = {"30 (consigliato: meno calore e lag stabile)", "Nessun limite", "20", "25", "40", "60"};
+    private static final String[] HUD_LABELS = {"Nessuno", "FPS", "Completo (FPS + GPU)"};
+    private static final String[] BOX64_LABELS = {"Performance (più veloce)", "Intermedio", "Conservativo", "Stabilità (se crasha)"};
+    private static final String[] AUDIO_LABELS = {"ALSA (bassa latenza)", "PulseAudio"};
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.kenshi_activity);
+        getWindow().setStatusBarColor(getColor(R.color.kenshi_bg));
+        if (getSupportActionBar() != null) getSupportActionBar().hide();
+
+        settings = new KenshiSettings(this);
+        preloaderDialog = new PreloaderDialog(this);
+        bindViews();
+        loadSettingsIntoViews();
+        updateFolderStatus();
+
+        if (!requestPermissionsIfNeeded()) prepareSystem();
+    }
+
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        super.attachBaseContext(LocaleHelper.setSystemLocale(newBase));
+    }
+
+    @Override
+    protected void onPause() {
+        saveSettingsFromViews();
+        super.onPause();
+    }
+
+    // ---- setup -----------------------------------------------------------------------------
+
+    private boolean requestPermissionsIfNeeded() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) return false;
+        ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE}, REQUEST_PERMISSIONS);
+        return true;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_PERMISSIONS) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                prepareSystem();
+            }
+            else {
+                new AlertDialog.Builder(this)
+                    .setTitle("Permesso necessario")
+                    .setMessage("Serve l'accesso alla memoria per leggere la cartella di Kenshi e scrivere i salvataggi.")
+                    .setPositiveButton("Riprova", (d, w) -> requestPermissionsIfNeeded())
+                    .setNegativeButton("Esci", (d, w) -> finish())
+                    .show();
+            }
+        }
+    }
+
+    /** Installs the Wine/Box64 root file system (first launch) and the Kenshi container. */
+    private void prepareSystem() {
+        if (RootFSInstaller.isInstallNeeded(this)) {
+            RootFSInstaller.install(this, this::ensureContainer);
+        }
+        else ensureContainer();
+    }
+
+    private void ensureContainer() {
+        ensureContainer(null);
+    }
+
+    private void ensureContainer(Callback<Container> then) {
+        ContainerManager manager = new ContainerManager(this);
+        Container container = KenshiSetup.findContainer(manager, settings);
+        if (container != null) {
+            systemReady = true;
+            if (then != null) then.call(container);
+            return;
+        }
+        preloaderDialog.show(R.string.creating_container);
+        KenshiSetup.createContainer(this, manager, settings, (created) -> {
+            preloaderDialog.close();
+            if (created == null) {
+                AppUtils.showToast(this, "Impossibile creare il prefisso Wine");
+                return;
+            }
+            systemReady = true;
+            if (then != null) then.call(created);
+        });
+    }
+
+    // ---- views -----------------------------------------------------------------------------
+
+    private Spinner spinner(int id, String[] labels) {
+        Spinner s = findViewById(id);
+        s.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, labels));
+        return s;
+    }
+
+    private void bindViews() {
+        tvDir = findViewById(R.id.TVKenshiDir);
+        tvStatus = findViewById(R.id.TVKenshiStatus);
+        tvBigCores = findViewById(R.id.TVBigCores);
+        sResolution = spinner(R.id.SResolution, KenshiSettings.RESOLUTIONS);
+        sRenderer = spinner(R.id.SRenderer, RENDERER_LABELS);
+        sDXVK = spinner(R.id.SDXVKVersion, DXVK_LABELS);
+        sFps = spinner(R.id.SFpsLimit, FPS_LABELS);
+        sHud = spinner(R.id.SHudMode, HUD_LABELS);
+        sBox64 = spinner(R.id.SBox64Preset, BOX64_LABELS);
+        sAudio = spinner(R.id.SAudio, AUDIO_LABELS);
+        swForceFullscreen = findViewById(R.id.SWForceFullscreen);
+        swPatchCfg = findViewById(R.id.SWPatchCfg);
+        swBigCores = findViewById(R.id.SWBigCores);
+        swDynaCache = findViewById(R.id.SWDynaCache);
+        swShowOverlay = findViewById(R.id.SWShowOverlay);
+        sbOpacity = findViewById(R.id.SBOpacity);
+        sbScale = findViewById(R.id.SBScale);
+        etExtraEnv = findViewById(R.id.ETExtraEnv);
+
+        tvBigCores.setText("Core usati: " + KenshiSetup.getBigCoresList() + "  (su Pixel 9: Cortex-X4 + 3× A720)");
+
+        ((Button)findViewById(R.id.BTPickFolder)).setOnClickListener(v -> pickFolder());
+        ((Button)findViewById(R.id.BTManualPath)).setOnClickListener(v -> enterPathManually());
+        ((Button)findViewById(R.id.BTPlay)).setOnClickListener(v -> launch(false));
+        ((Button)findViewById(R.id.BTOriginalLauncher)).setOnClickListener(v -> launch(true));
+        ((Button)findViewById(R.id.BTRestoreCfg)).setOnClickListener(v -> {
+            boolean ok = KenshiCfg.restoreBackup(new File(settings.getKenshiDir()));
+            AppUtils.showToast(this, ok ? "kenshi.cfg ripristinato" : "Nessun backup trovato");
+        });
+        ((Button)findViewById(R.id.BTResetPrefix)).setOnClickListener(v -> resetPrefix());
+        ((Button)findViewById(R.id.BTReinstall)).setOnClickListener(v -> new AlertDialog.Builder(this)
+            .setMessage("Reinstallare Wine/Box64? Il prefisso di Kenshi verrà mantenuto.")
+            .setPositiveButton("Reinstalla", (d, w) -> RootFSInstaller.install(this, this::ensureContainer))
+            .setNegativeButton(android.R.string.cancel, null)
+            .show());
+    }
+
+    private static int indexOf(String[] values, String value) {
+        for (int i = 0; i < values.length; i++) if (values[i].equals(value)) return i;
+        return 0;
+    }
+
+    private void loadSettingsIntoViews() {
+        sResolution.setSelection(indexOf(KenshiSettings.RESOLUTIONS, settings.getResolution()));
+        sRenderer.setSelection(indexOf(KenshiSettings.RENDERERS, settings.getRenderer()));
+        sDXVK.setSelection(indexOf(KenshiSettings.DXVK_VERSIONS, settings.getDXVKVersion()));
+        sFps.setSelection(indexOf(KenshiSettings.FPS_LIMITS, settings.getFpsLimit()));
+        sHud.setSelection(indexOf(KenshiSettings.HUD_MODES, settings.getHudMode()));
+        sBox64.setSelection(indexOf(KenshiSettings.BOX64_PRESETS, settings.getBox64Preset()));
+        sAudio.setSelection(indexOf(KenshiSettings.AUDIO_DRIVERS, settings.getAudioDriver()));
+        swForceFullscreen.setChecked(settings.isForceFullscreen());
+        swPatchCfg.setChecked(settings.isPatchKenshiCfg());
+        swBigCores.setChecked(settings.isBigCoresOnly());
+        swDynaCache.setChecked(settings.isDynaCache());
+        swShowOverlay.setChecked(settings.isShowOverlay());
+        sbOpacity.setProgress((int)(settings.getOverlayOpacity() * 100) - 10);
+        sbScale.setProgress((int)((settings.getOverlayScale() - 0.6f) * 100));
+        etExtraEnv.setText(settings.getExtraEnvVars());
+    }
+
+    private void saveSettingsFromViews() {
+        settings.setResolution(KenshiSettings.RESOLUTIONS[sResolution.getSelectedItemPosition()]);
+        settings.setRenderer(KenshiSettings.RENDERERS[sRenderer.getSelectedItemPosition()]);
+        settings.setDXVKVersion(KenshiSettings.DXVK_VERSIONS[sDXVK.getSelectedItemPosition()]);
+        settings.setFpsLimit(KenshiSettings.FPS_LIMITS[sFps.getSelectedItemPosition()]);
+        settings.setHudMode(KenshiSettings.HUD_MODES[sHud.getSelectedItemPosition()]);
+        settings.setBox64Preset(KenshiSettings.BOX64_PRESETS[sBox64.getSelectedItemPosition()]);
+        settings.setAudioDriver(KenshiSettings.AUDIO_DRIVERS[sAudio.getSelectedItemPosition()]);
+        settings.setForceFullscreen(swForceFullscreen.isChecked());
+        settings.setPatchKenshiCfg(swPatchCfg.isChecked());
+        settings.setBigCoresOnly(swBigCores.isChecked());
+        settings.setDynaCache(swDynaCache.isChecked());
+        settings.setShowOverlay(swShowOverlay.isChecked());
+        settings.setOverlayOpacity((sbOpacity.getProgress() + 10) / 100f);
+        settings.setOverlayScale(0.6f + sbScale.getProgress() / 100f);
+        settings.setExtraEnvVars(etExtraEnv.getText().toString());
+    }
+
+    private void updateFolderStatus() {
+        String dir = settings.getKenshiDir();
+        if (dir.isEmpty()) {
+            tvDir.setText("Nessuna cartella selezionata");
+            tvStatus.setText("Seleziona la cartella dove hai copiato Kenshi (quella che contiene kenshi_x64.exe).");
+            tvStatus.setTextColor(getColor(R.color.kenshi_warn));
+            return;
+        }
+        tvDir.setText(dir);
+        File exe = KenshiSetup.findKenshiExe(dir);
+        if (exe == null) {
+            tvStatus.setText("✗ kenshi_x64.exe non trovato in questa cartella");
+            tvStatus.setTextColor(getColor(R.color.kenshi_warn));
+            return;
+        }
+        StringBuilder sb = new StringBuilder("✓ Kenshi trovato");
+        sb.append(KenshiCfg.find(new File(dir)) != null ? " · kenshi.cfg presente" : " · kenshi.cfg assente: avvia prima il launcher originale");
+        if (KenshiSetup.looksLikeSteamCopy(dir)) sb.append("\n⚠ Copia Steam: senza client Steam potrebbe non avviarsi. La versione GOG funziona senza DRM.");
+        tvStatus.setText(sb.toString());
+        tvStatus.setTextColor(getColor(R.color.kenshi_ok));
+    }
+
+    // ---- folder selection ------------------------------------------------------------------
+
+    private void pickFolder() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        startActivityForResult(intent, REQUEST_PICK_FOLDER);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_PICK_FOLDER && resultCode == RESULT_OK && data != null) {
+            Uri uri = data.getData();
+            String path = KenshiSetup.treeUriToPath(uri);
+            if (path == null) {
+                AppUtils.showToast(this, "Cartella non supportata, usa \"Percorso manuale\"");
+                return;
+            }
+            setKenshiDir(path);
+        }
+    }
+
+    private void enterPathManually() {
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        input.setText(settings.getKenshiDir().isEmpty() ? "/storage/emulated/0/Games/Kenshi" : settings.getKenshiDir());
+        input.setTextColor(Color.WHITE);
+        new AlertDialog.Builder(this)
+            .setTitle("Percorso di Kenshi")
+            .setView(input)
+            .setPositiveButton(android.R.string.ok, (d, w) -> setKenshiDir(input.getText().toString().trim()))
+            .setNegativeButton(android.R.string.cancel, null)
+            .show();
+    }
+
+    private void setKenshiDir(String path) {
+        while (path.endsWith("/") && path.length() > 1) path = path.substring(0, path.length() - 1);
+        if (path.contains(":")) {
+            AppUtils.showToast(this, "Il percorso non può contenere ':'");
+            return;
+        }
+        settings.setKenshiDir(path);
+        updateFolderStatus();
+        if (KenshiSetup.findKenshiExe(path) == null) {
+            AppUtils.showToast(this, "kenshi_x64.exe non trovato in " + path);
+        }
+    }
+
+    // ---- launch ----------------------------------------------------------------------------
+
+    private void launch(boolean originalLauncher) {
+        saveSettingsFromViews();
+        String dir = settings.getKenshiDir();
+        File exe = originalLauncher ? KenshiSetup.findOriginalLauncher(dir) : KenshiSetup.findKenshiExe(dir);
+        if (exe == null) {
+            AppUtils.showToast(this, originalLauncher ? "Launcher originale non trovato" : "Seleziona prima una cartella valida di Kenshi");
+            return;
+        }
+        if (!systemReady) {
+            AppUtils.showToast(this, "Installazione dei file di sistema in corso…");
+            prepareSystem();
+            return;
+        }
+        ensureContainer((container) -> {
+            KenshiSetup.applySettings(this, container, settings);
+
+            Intent intent = new Intent(this, XServerDisplayActivity.class);
+            intent.putExtra("container_id", container.id);
+            intent.putExtra("exec_path", exe.getPath());
+            intent.putExtra("kenshi_mode", true);
+            intent.putExtra("kenshi_original_launcher", originalLauncher);
+            startActivity(intent);
+            finish();
+        });
+    }
+
+    private void resetPrefix() {
+        new AlertDialog.Builder(this)
+            .setTitle("Ricrea prefisso Wine")
+            .setMessage("Elimina e ricrea il prefisso Wine di Kenshi. La cartella di Kenshi (gioco e salvataggi) non viene toccata.")
+            .setPositiveButton("Ricrea", (d, w) -> {
+                ContainerManager manager = new ContainerManager(this);
+                Container container = KenshiSetup.findContainer(manager, settings);
+                systemReady = false;
+                if (container == null) {
+                    ensureContainer();
+                    return;
+                }
+                preloaderDialog.show(R.string.removing_container);
+                manager.removeContainerAsync(container, () -> {
+                    preloaderDialog.close();
+                    settings.setContainerId(0);
+                    ensureContainer();
+                });
+            })
+            .setNegativeButton(android.R.string.cancel, null)
+            .show();
+    }
+}

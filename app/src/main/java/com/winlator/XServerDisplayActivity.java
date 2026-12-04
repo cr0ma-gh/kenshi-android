@@ -65,6 +65,8 @@ import com.winlator.core.WineUtils;
 import com.winlator.inputcontrols.ControlsProfile;
 import com.winlator.inputcontrols.ExternalController;
 import com.winlator.inputcontrols.InputControlsManager;
+import com.winlator.kenshi.KenshiSettings;
+import com.winlator.kenshi.KenshiTouchOverlay;
 import com.winlator.math.Mathf;
 import com.winlator.renderer.GLRenderer;
 import com.winlator.services.ForegroundService;
@@ -136,6 +138,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     public int frameRatingWindowId = -1;
     private Win32AppWorkarounds win32AppWorkarounds;
     private String screenEffectProfile;
+    private boolean kenshiMode = false;
+    private KenshiSettings kenshiSettings;
+    private KenshiTouchOverlay kenshiOverlay;
+    private final android.os.Handler affinityHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private int affinityAttempts = 0;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -164,6 +171,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         navigationView.setNavigationItemSelectedListener(this);
 
         rootFS = RootFS.find(this);
+        kenshiMode = getIntent().getBooleanExtra("kenshi_mode", false);
+        if (kenshiMode) {
+            kenshiSettings = new KenshiSettings(this);
+            menu.findItem(R.id.menu_item_input_controls).setTitle("Overlay touch on/off");
+            menu.findItem(R.id.menu_item_magnifier).setVisible(false);
+            menu.findItem(R.id.menu_item_pip_mode).setVisible(false);
+        }
 
         if (!isGenerateWineprefix()) {
             ContainerManager containerManager = new ContainerManager(this);
@@ -337,6 +351,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     protected void onDestroy() {
+        affinityHandler.removeCallbacksAndMessages(null);
         winHandler.stop();
         if (environment != null) environment.stopEnvironmentComponents();
         ForegroundService.stopSession(this);
@@ -362,6 +377,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 drawerLayout.closeDrawers();
                 break;
             case R.id.menu_item_input_controls:
+                if (kenshiOverlay != null) {
+                    kenshiOverlay.setOverlayHidden(!kenshiOverlay.isOverlayHidden());
+                    drawerLayout.closeDrawers();
+                    break;
+                }
                 showInputControlsDialog();
                 drawerLayout.closeDrawers();
                 break;
@@ -428,7 +448,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         if (environment != null) environment.stopEnvironmentComponents();
 
         Intent intent = getIntent();
-        if (intent.hasExtra("exec_path")) {
+        affinityHandler.removeCallbacksAndMessages(null);
+        if (kenshiMode) {
+            AppUtils.restartApplication(this);
+        }
+        else if (intent.hasExtra("exec_path")) {
             AppUtils.RestartApplicationOptions options = new AppUtils.RestartApplicationOptions();
             options.containerId = container.id;
             options.startPath = FileUtils.getDirname(intent.getStringExtra("exec_path"));
@@ -566,6 +590,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         environment.startEnvironmentComponents();
 
         winHandler.start();
+        if (kenshiMode) scheduleKenshiAffinity();
         envVars.clear();
         graphicsDriver = null;
         dxwrapperConfig = null;
@@ -603,6 +628,26 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         inputControlsView.setXServer(xServer);
         inputControlsView.setVisibility(View.GONE);
         rootView.addView(inputControlsView);
+
+        if (kenshiMode) {
+            renderer.setForceWindowsFullscreen(kenshiSettings.isForceFullscreen());
+            kenshiOverlay = new KenshiTouchOverlay(this, xServer);
+            kenshiOverlay.setOpacity(kenshiSettings.getOverlayOpacity());
+            kenshiOverlay.setButtonScale(kenshiSettings.getOverlayScale());
+            kenshiOverlay.setOverlayHidden(!kenshiSettings.isShowOverlay());
+            kenshiOverlay.setListener(new KenshiTouchOverlay.Listener() {
+                @Override
+                public void onOpenMenu() {
+                    if (!drawerLayout.isDrawerOpen(GravityCompat.START)) drawerLayout.openDrawer(GravityCompat.START);
+                }
+
+                @Override
+                public void onShowKeyboard() {
+                    AppUtils.showKeyboard(XServerDisplayActivity.this);
+                }
+            });
+            rootView.addView(kenshiOverlay);
+        }
 
         if (container != null && container.getHUDMode() != FrameRating.Mode.DISABLED.ordinal()) {
             frameRating = new FrameRating(this);
@@ -795,6 +840,25 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     public boolean dispatchKeyEvent(KeyEvent event) {
         return (!inputControlsView.onKeyEvent(event) && !winHandler.onKeyEvent(event) && xServer.keyboard.onKeyEvent(event)) ||
                (!ExternalController.isGameController(event.getDevice()) && super.dispatchKeyEvent(event));
+    }
+
+    /**
+     * Pins Kenshi to the high performance cores (container CPU list). Repeated for the first
+     * minute because the game process appears only after Wine has started.
+     */
+    private void scheduleKenshiAffinity() {
+        if (container == null) return;
+        final String cpuList = container.getCPUList();
+        if (cpuList == null || cpuList.isEmpty()) return;
+        final int mask = ProcessHelper.getAffinityMask(cpuList);
+        affinityAttempts = 0;
+        affinityHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                winHandler.setProcessAffinity("kenshi_x64.exe", mask);
+                if (++affinityAttempts < 12) affinityHandler.postDelayed(this, 5000);
+            }
+        }, 8000);
     }
 
     public InputControlsView getInputControlsView() {

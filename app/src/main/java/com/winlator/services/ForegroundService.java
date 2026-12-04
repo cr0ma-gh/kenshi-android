@@ -21,7 +21,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.preference.PreferenceManager;
 
-import com.winlator.MainActivity;
+import com.winlator.kenshi.KenshiActivity;
 import com.winlator.R;
 import com.winlator.XServerDisplayActivity;
 
@@ -33,7 +33,7 @@ public class ForegroundService extends Service {
     private static volatile ForegroundService instance;
     private static final String TAG = "FGService";
 
-    private static final String ACTION_ENSURE_FOREGROUND = "com.winlator.action.ENSURE_FOREGROUND";
+    private static final String ACTION_ENSURE_FOREGROUND = "it.forgotten.action.ENSURE_FOREGROUND";
 
     private static final AtomicBoolean sessionActive = new AtomicBoolean(false);
     private static final AtomicBoolean serviceRunning = new AtomicBoolean(false);
@@ -275,7 +275,7 @@ public class ForegroundService extends Service {
         boolean containerActive = sessionActive.get();
 
         // Determine target activity: Game screen if active, else Main menu
-        Class<?> targetActivity = containerActive ? XServerDisplayActivity.class : MainActivity.class;
+        Class<?> targetActivity = containerActive ? XServerDisplayActivity.class : KenshiActivity.class;
 
         Notification n = notificationUtils.createForegroundNotification(
                 getNotificationContent(),

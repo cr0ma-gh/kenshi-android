@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original icon: a low desert sun over dunes with a vertical blade. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#E8A24A" android:pathData="M54,30a20,20 0 1,1 -0.01,0z"/>
+    <path android:fillColor="#7A4A24" android:pathData="M18,70 Q36,58 54,68 T90,64 L90,90 L18,90 Z"/>
+    <path android:fillColor="#4A2C16" android:pathData="M18,78 Q40,70 60,78 T90,76 L90,90 L18,90 Z"/>
+    <path android:fillColor="#EDE6D6" android:pathData="M52.5,22 L55.5,22 L55.5,66 L54,70 L52.5,66 Z"/>
+    <path android:fillColor="#2B2B2B" android:pathData="M47,66 L61,66 L61,69 L47,69 Z M52.5,69 L55.5,69 L55.5,80 L52.5,80 Z"/>
+</vector>

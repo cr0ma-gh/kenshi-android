@@ -1,0 +1,256 @@
+package com.winlator.kenshi;
+
+import android.content.Context;
+import android.net.Uri;
+import android.os.Environment;
+import android.provider.DocumentsContract;
+
+import com.winlator.container.Container;
+import com.winlator.container.ContainerManager;
+import com.winlator.container.GraphicsDrivers;
+import com.winlator.core.AppUtils;
+import com.winlator.core.Callback;
+import com.winlator.core.DefaultVersion;
+import com.winlator.core.EnvVars;
+import com.winlator.core.FileUtils;
+import com.winlator.core.GPUHelper;
+import com.winlator.core.KeyValueSet;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Locale;
+
+/** Creates and configures the single Wine container used to run Kenshi. */
+public abstract class KenshiSetup {
+    public static final String CONTAINER_NAME = "Kenshi";
+    public static final String KENSHI_EXE = "kenshi_x64.exe";
+    public static final String WINCOMPONENTS = "direct3d=1,directsound=1,directmusic=0,directshow=0,directplay=0,xaudio=1,vcrun2005=0,vcrun2010=1,wmdecoder=0";
+
+    /** Base environment for Kenshi: esync, mesa tweaks, no Wine debug noise. */
+    public static final String BASE_ENV_VARS = "ZINK_DESCRIPTORS=lazy ZINK_DEBUG=compact MESA_SHADER_CACHE_DISABLE=false " +
+        "MESA_SHADER_CACHE_MAX_SIZE=512MB mesa_glthread=true WINEESYNC=1 TU_DEBUG=noconform DXVK_HUD=0";
+
+    // ---- install folder ------------------------------------------------------------------
+
+    /** Converts a SAF tree URI (ACTION_OPEN_DOCUMENT_TREE) to a real file system path. */
+    public static String treeUriToPath(Uri uri) {
+        if (uri == null) return null;
+        String docId;
+        try {
+            docId = DocumentsContract.getTreeDocumentId(uri);
+        }
+        catch (Exception e) {
+            return null;
+        }
+        String[] parts = docId.split(":", 2);
+        String volume = parts[0];
+        String rel = parts.length > 1 ? parts[1] : "";
+        String base;
+        if (volume.equalsIgnoreCase("primary")) {
+            base = Environment.getExternalStorageDirectory().getPath();
+        }
+        else if (volume.equalsIgnoreCase("home")) {
+            base = Environment.getExternalStorageDirectory().getPath() + "/Documents";
+        }
+        else if (volume.startsWith("raw") || docId.startsWith("/")) {
+            return parts.length > 1 ? parts[1] : docId;
+        }
+        else base = "/storage/" + volume;
+        return rel.isEmpty() ? base : base + "/" + rel;
+    }
+
+    public static File findFileIgnoreCase(File dir, String name) {
+        File[] files = dir != null ? dir.listFiles() : null;
+        if (files == null) return null;
+        for (File f : files) if (f.getName().equalsIgnoreCase(name)) return f;
+        return null;
+    }
+
+    public static File findKenshiExe(String dir) {
+        if (dir == null || dir.isEmpty()) return null;
+        return findFileIgnoreCase(new File(dir), KENSHI_EXE);
+    }
+
+    /** The original Kenshi launcher (sets up kenshi.cfg the first time). */
+    public static File findOriginalLauncher(String dir) {
+        File[] files = dir != null ? new File(dir).listFiles() : null;
+        if (files == null) return null;
+        for (File f : files) {
+            String n = f.getName().toLowerCase(Locale.ENGLISH);
+            if (n.endsWith(".exe") && n.contains("launcher")) return f;
+        }
+        return null;
+    }
+
+    public static boolean looksLikeSteamCopy(String dir) {
+        return findFileIgnoreCase(new File(dir), "steam_api64.dll") != null;
+    }
+
+    // ---- hardware --------------------------------------------------------------------------
+
+    public static boolean isAdreno(Context context) {
+        return GPUHelper.getAdrenoModelId(context) > 0;
+    }
+
+    /**
+     * Big cores = cores whose max frequency is above the lowest one. On a Pixel 9 (Tensor G4)
+     * this gives cpu4-7 (3x Cortex-A720 + 1x Cortex-X4), skipping the 4 little A520 cores.
+     */
+    public static String getBigCoresList() {
+        int n = Runtime.getRuntime().availableProcessors();
+        long[] freqs = new long[n];
+        long min = Long.MAX_VALUE;
+        for (int i = 0; i < n; i++) {
+            String s = FileUtils.readString(new File("/sys/devices/system/cpu/cpu" + i + "/cpufreq/cpuinfo_max_freq"));
+            try {
+                freqs[i] = s != null ? Long.parseLong(s.trim()) : 0;
+            }
+            catch (NumberFormatException e) {
+                freqs[i] = 0;
+            }
+            if (freqs[i] > 0) min = Math.min(min, freqs[i]);
+        }
+        ArrayList<String> list = new ArrayList<>();
+        for (int i = 0; i < n; i++) if (freqs[i] > min) list.add(String.valueOf(i));
+        if (list.size() < 2) return Container.getFallbackCPUList();
+        return String.join(",", list);
+    }
+
+    // ---- container -------------------------------------------------------------------------
+
+    public static Container findContainer(ContainerManager manager, KenshiSettings settings) {
+        Container container = manager.getContainerById(settings.getContainerId());
+        if (container == null) {
+            for (Container c : manager.getContainers()) {
+                if (CONTAINER_NAME.equals(c.getName())) {
+                    container = c;
+                    settings.setContainerId(c.id);
+                    break;
+                }
+            }
+        }
+        return container;
+    }
+
+    public static void createContainer(Context context, ContainerManager manager, KenshiSettings settings, Callback<Container> callback) {
+        try {
+            JSONObject data = new JSONObject();
+            data.put("name", CONTAINER_NAME);
+            data.put("screenSize", settings.getResolution());
+            data.put("envVars", BASE_ENV_VARS);
+            data.put("graphicsDriver", GraphicsDrivers.getDefaultDriver(context));
+            data.put("dxwrapper", "dxvk");
+            data.put("audioDriver", settings.getAudioDriver());
+            data.put("wincomponents", WINCOMPONENTS);
+            data.put("drives", buildDrives(settings.getKenshiDir()));
+            data.put("hudMode", Integer.parseInt(settings.getHudMode()));
+            data.put("startupSelection", Container.STARTUP_SELECTION_AGGRESSIVE);
+            data.put("box64Preset", settings.getBox64Preset());
+            manager.createContainerAsync(data, (container) -> {
+                if (container != null) {
+                    settings.setContainerId(container.id);
+                    applySettings(context, container, settings);
+                }
+                callback.call(container);
+            });
+        }
+        catch (JSONException e) {
+            callback.call(null);
+        }
+    }
+
+    private static String buildDrives(String kenshiDir) {
+        String drives = "";
+        if (kenshiDir != null && !kenshiDir.isEmpty()) drives += "K:" + kenshiDir;
+        drives += "D:" + AppUtils.DIRECTORY_DOWNLOADS;
+        return drives;
+    }
+
+    public static String resolveRenderer(Context context, KenshiSettings settings) {
+        String r = settings.getRenderer();
+        if (r.equals(KenshiSettings.RENDERER_AUTO)) {
+            r = isAdreno(context) ? KenshiSettings.RENDERER_DXVK_TURNIP : KenshiSettings.RENDERER_DXVK_VORTEK;
+        }
+        return r;
+    }
+
+    /** Writes every launcher setting into the container before launching. */
+    public static void applySettings(Context context, Container container, KenshiSettings settings) {
+        container.setName(CONTAINER_NAME);
+        container.setScreenSize(settings.getResolution());
+        container.setDrives(buildDrives(settings.getKenshiDir()));
+        container.setAudioDriver(settings.getAudioDriver());
+        container.setBox64Preset(settings.getBox64Preset());
+        container.setHUDMode((byte)Integer.parseInt(settings.getHudMode()));
+        container.setWinComponents(WINCOMPONENTS);
+        container.setStartupSelection(Container.STARTUP_SELECTION_AGGRESSIVE);
+
+        String renderer = resolveRenderer(context, settings);
+        String fps = settings.getFpsLimit();
+        boolean dxvk = renderer.startsWith("dxvk");
+
+        switch (renderer) {
+            case KenshiSettings.RENDERER_DXVK_TURNIP:
+                container.setGraphicsDriver(GraphicsDrivers.TURNIP + "," + GraphicsDrivers.ZINK);
+                break;
+            case KenshiSettings.RENDERER_WINED3D_ZINK:
+                container.setGraphicsDriver(GraphicsDrivers.VORTEK + "," + GraphicsDrivers.ZINK);
+                break;
+            default:
+                container.setGraphicsDriver(GraphicsDrivers.VORTEK + "," + GraphicsDrivers.GLADIO);
+                break;
+        }
+        container.setGraphicsDriverConfig("");
+
+        KenshiValueSet dxConfig = new KenshiValueSet();
+        if (dxvk) {
+            container.setDXWrapper("dxvk");
+            String version = settings.getDXVKVersion();
+            if (version.equals(KenshiSettings.DXVK_AUTO)) {
+                version = DefaultVersion.DXVK(renderer.equals(KenshiSettings.RENDERER_DXVK_TURNIP) ? GraphicsDrivers.TURNIP : GraphicsDrivers.VORTEK);
+            }
+            dxConfig.put("version", version);
+            if (!fps.equals("0")) dxConfig.put("framerate", fps);
+        }
+        else {
+            container.setDXWrapper("wined3d");
+            dxConfig.put("version", DefaultVersion.WINED3D);
+        }
+        container.setDXWrapperConfig(dxConfig.toString());
+
+        EnvVars envVars = new EnvVars(BASE_ENV_VARS);
+        // Box64 DynaCache: keeps translated code on disk -> far less stutter from the 2nd launch on.
+        envVars.put("BOX64_DYNACACHE", settings.isDynaCache() ? "1" : "0");
+        String extra = settings.getExtraEnvVars();
+        if (!extra.isEmpty()) envVars.putAll(extra);
+        container.setEnvVars(envVars.toString());
+
+        String cpus = settings.isBigCoresOnly() ? getBigCoresList() : null;
+        container.setCPUList(cpus);
+        container.setCPUListWoW64(cpus);
+        container.saveData();
+
+        if (settings.isPatchKenshiCfg()) {
+            String[] res = settings.getResolution().split("x");
+            KenshiCfg.patch(new File(settings.getKenshiDir()), Integer.parseInt(res[0]), Integer.parseInt(res[1]));
+        }
+    }
+
+    /** Small helper to build "key=value,key=value" strings understood by {@link KeyValueSet}. */
+    private static class KenshiValueSet {
+        private final StringBuilder sb = new StringBuilder();
+
+        void put(String key, String value) {
+            if (sb.length() > 0) sb.append(",");
+            sb.append(key).append("=").append(value);
+        }
+
+        @Override
+        public String toString() {
+            return sb.toString();
+        }
+    }
+}

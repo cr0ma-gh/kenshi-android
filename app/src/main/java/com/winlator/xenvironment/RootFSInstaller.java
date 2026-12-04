@@ -45,6 +45,10 @@ public abstract class RootFSInstaller {
     }
 
     public static void install(final MainActivity activity) {
+        install(activity, null);
+    }
+
+    public static void install(final AppCompatActivity activity, final Runnable onSuccess) {
         AppUtils.keepScreenOn(activity);
         RootFS rootFS = RootFS.find(activity);
         final File rootDir = rootFS.getRootDir();
@@ -70,6 +74,7 @@ public abstract class RootFSInstaller {
             if (success) {
                 rootFS.createRFSVersionFile(LATEST_VERSION);
                 resetContainerRFSVersions(activity);
+                if (onSuccess != null) activity.runOnUiThread(onSuccess);
             }
             else AppUtils.showToast(activity, R.string.unable_to_install_system_files);
 
@@ -80,6 +85,11 @@ public abstract class RootFSInstaller {
     public static void installIfNeeded(final MainActivity activity) {
         RootFS rootFS = RootFS.find(activity);
         if (!rootFS.isValid() || rootFS.getVersion() < LATEST_VERSION) install(activity);
+    }
+
+    public static boolean isInstallNeeded(Context context) {
+        RootFS rootFS = RootFS.find(context);
+        return !rootFS.isValid() || rootFS.getVersion() < LATEST_VERSION;
     }
 
     private static void clearOptDir(File optDir) {
