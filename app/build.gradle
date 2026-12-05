@@ -8,8 +8,8 @@ android {
         applicationId 'it.forgotten'
         minSdkVersion 26
         targetSdkVersion 28
-        versionCode 27
-        versionName "1.26-kenshi (winlator 11.2)"
+        versionCode 28
+        versionName "1.27-kenshi (winlator 11.2)"
     }
 
     signingConfigs {
