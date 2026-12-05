@@ -15,7 +15,7 @@ public abstract class KenshiIcons {
         WINDOW = "window", MENU = "menu", KEYBOARD = "keyboard", EYE = "eye", EYE_OFF = "eye_off",
         PAUSE = "pause", PLAY1 = "play1", PLAY2 = "play2", PLAY3 = "play3", ZOOM_IN = "zoom_in",
         ZOOM_OUT = "zoom_out", SHIFT = "shift", ROT_LEFT = "rot_left", ROT_RIGHT = "rot_right",
-        CURSOR = "cursor", TARGET = "target";
+        CURSOR = "cursor", TARGET = "target", RMB = "rmb";
 
     private static final Path path = new Path();
     private static float ox, oy, s;
@@ -197,6 +197,13 @@ public abstract class KenshiIcons {
                 break;
             case CURSOR:
                 poly(true, true, 5, 2.5f, 5, 19, 9.5f, 15, 12.5f, 21.5f, 15, 20.5f, 12, 14, 18, 14);
+                break;
+            case RMB:
+                // mouse with the right button filled
+                c.drawRoundRect(new RectF(X(5.5f), Y(2.5f), X(18.5f), Y(21.5f)), 6 * s, 6 * s, st);
+                line(5.5f, 10, 18.5f, 10);
+                line(12, 2.5f, 12, 10);
+                poly(true, true, 13.2f, 3.8f, 15, 3.8f, 17.2f, 6, 17.2f, 8.8f, 13.2f, 8.8f);
                 break;
             case TARGET:
                 circle(12, 12, 7, false);

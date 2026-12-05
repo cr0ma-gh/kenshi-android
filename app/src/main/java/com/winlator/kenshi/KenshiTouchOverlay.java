@@ -28,6 +28,7 @@ import java.util.ArrayList;
  *  - Mode "SEL" (default): tap = left click (select), drag = left drag (box select),
  *    long press = right click (move / attack / interact).
  *  - Mode "ORD": tap = right click, drag = rotate camera (orbit).
+ *  - Button "TASTO DX": the next tap on the game is a right click (one shot, tap it again to cancel).
  *  - Two fingers: the gesture is recognised once and kept until the fingers lift:
  *    pinch = zoom (mouse wheel), drag together = rotate camera (orbit).
  * Orbit = middle-button drag, sent as relative motion from the centre of the screen with a
@@ -41,7 +42,7 @@ public class KenshiTouchOverlay extends View {
         void onShowKeyboard();
     }
 
-    private enum Action { KEY, STICKY, WHEEL_UP, WHEEL_DOWN, MODE, HIDE, MENU, KEYBOARD }
+    private enum Action { KEY, STICKY, WHEEL_UP, WHEEL_DOWN, MODE, HIDE, MENU, KEYBOARD, RIGHT_CLICK }
 
     private static class Btn {
         final String label;
@@ -121,6 +122,8 @@ public class KenshiTouchOverlay extends View {
     };
 
     private Btn modeBtn;
+    // "TASTO DX": armed = the next tap on the game is a right click
+    private Btn rightClickBtn;
 
     public KenshiTouchOverlay(Context context, XServer xServer) {
         super(context);
@@ -226,6 +229,7 @@ public class KenshiTouchOverlay extends View {
         add("CTRL", Action.STICKY, XKeycode.KEY_CTRL_L);
         add("ALT", Action.KEY, XKeycode.KEY_ALT_L);
         modeBtn = add("SEL", KenshiIcons.CURSOR, "SELEZ.", Action.MODE, null);
+        rightClickBtn = add("DX", KenshiIcons.RMB, "TASTO DX", Action.RIGHT_CLICK, null);
     }
 
     private Btn find(String label) {
@@ -292,6 +296,7 @@ public class KenshiTouchOverlay extends View {
         find("SHIFT").rect.set(c1, r3, c1 + cw, r3 + ch);
         find("CTRL").rect.set(c2, r3, c2 + cw, r3 + ch);
         find("ALT").rect.set(c3, r1, c3 + cw, r1 + ch);
+        find("DX").rect.set(c1, r1, c2 + cw, r1 + ch);
         find("▶").rect.set(c1, r2, c1 + cw * 0.66f, r2 + ch);
         find("▶▶").rect.set(c1 + cw * 0.66f + gap, r2, c2 + cw * 0.33f, r2 + ch);
         find("▶▶▶").rect.set(c2 + cw * 0.33f + gap, r2, c2 + cw, r2 + ch);
@@ -548,6 +553,9 @@ public class KenshiTouchOverlay extends View {
             case MODE:
                 orderMode = !orderMode;
                 break;
+            case RIGHT_CLICK:
+                b.latched = !b.latched;
+                break;
             case HIDE:
                 setOverlayHidden(!overlayHidden);
                 break;
@@ -637,7 +645,7 @@ public class KenshiTouchOverlay extends View {
         longPressFired = false;
         dragButton = null;
         movePointer(x, y);
-        if (!orderMode) handler.postDelayed(longPressRunnable, LONG_PRESS_MS);
+        if (!orderMode && !rightClickBtn.latched) handler.postDelayed(longPressRunnable, LONG_PRESS_MS);
     }
 
     private void onLongPress() {
@@ -767,7 +775,12 @@ public class KenshiTouchOverlay extends View {
             dragButton = null;
         }
         else if (!longPressFired) {
-            click(orderMode ? Pointer.Button.BUTTON_RIGHT : Pointer.Button.BUTTON_LEFT);
+            boolean right = orderMode || rightClickBtn.latched;
+            if (rightClickBtn.latched) {
+                rightClickBtn.latched = false;
+                invalidate();
+            }
+            click(right ? Pointer.Button.BUTTON_RIGHT : Pointer.Button.BUTTON_LEFT);
         }
         gamePointer = -1;
         dragging = false;
