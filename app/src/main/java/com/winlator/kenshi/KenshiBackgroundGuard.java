@@ -8,10 +8,9 @@ import java.nio.file.Files;
 import java.util.Locale;
 
 /**
- * Kenshi crashes (inside MyGUI) when it builds the title screen while the app is in background.
- * When the game is left running in background during start-up, this watches Kenshi's own
- * kenshi_info.log and calls onTitleScreenComing right before the title screen is built, so the
- * caller can freeze the game until the user comes back.
+ * Kenshi crashes (inside MyGUI, when it builds the title screen) if it got mouse input during
+ * its start-up (its own launcher screen and the loading). This watches Kenshi's kenshi_info.log
+ * so touch input can be held back until the title screen is up.
  */
 public class KenshiBackgroundGuard {
     public interface Callback {
@@ -32,43 +31,49 @@ public class KenshiBackgroundGuard {
         return titleScreenReached;
     }
 
-    /** Starts watching (app went to background). Does nothing once the title screen is up. */
-    public synchronized void start(Callback callback) {
-        if (titleScreenReached || thread != null) return;
+    /**
+     * Watches kenshi_info.log from the start of the session and calls callback once, when the
+     * title screen is reached (or after a timeout if the log can't be read).
+     */
+    public synchronized void watch(Callback callback) {
+        if (thread != null) return;
         thread = new Thread(() -> {
             File log = null;
-            boolean first = true;
+            long begin = System.currentTimeMillis();
+            String reason = null;
             while (!Thread.currentThread().isInterrupted()) {
                 if (log == null || !log.isFile()) log = findLog(gameDir, 0);
                 // a log older than this session is the previous run's: ignore it
                 if (log != null && log.lastModified() >= sessionStart - 2000) {
                     String text = read(log);
-                    if (text.contains("Compositor Setup") || text.contains("Starting Title Screen")) {
-                        titleScreenReached = true;
-                        if (!first) {
-                            KenshiDiagnostics.event("title screen about to be built while in background: freezing the game until you come back");
-                            callback.onTitleScreenComing();
-                        }
-                        break;
-                    }
+                    if (text.contains("Starting Title Screen")) { reason = "title screen reached"; break; }
                 }
-                first = false;
+                long elapsed = System.currentTimeMillis() - begin;
+                if (log == null && elapsed > 30000) { reason = "kenshi_info.log not found, giving up"; break; }
+                if (elapsed > 240000) { reason = "title screen not seen after 4 minutes, giving up"; break; }
                 try {
-                    Thread.sleep(80);
+                    Thread.sleep(150);
                 }
                 catch (InterruptedException e) {
-                    break;
+                    return;
                 }
             }
-            synchronized (KenshiBackgroundGuard.this) {
-                if (thread == Thread.currentThread()) thread = null;
+            if (reason == null) return;
+            // the line is written a moment before the title screen is actually built
+            try {
+                Thread.sleep(3000);
             }
-        }, "KenshiBackgroundGuard");
+            catch (InterruptedException e) {
+                return;
+            }
+            titleScreenReached = true;
+            KenshiDiagnostics.event(reason + ": touch input to the game enabled");
+            callback.onTitleScreenComing();
+        }, "KenshiTitleWatcher");
         thread.setDaemon(true);
         thread.start();
     }
 
-    /** Stops watching (app back in foreground). */
     public synchronized void stop() {
         if (thread != null) {
             thread.interrupt();

@@ -158,6 +158,15 @@ public class KenshiTouchOverlay extends View {
         invertOrbitY = invert;
     }
 
+    private boolean inputBlocked = false;
+
+    /** While blocked, touches are swallowed and nothing reaches the game (Kenshi start-up). */
+    public void setInputBlocked(boolean blocked) {
+        if (blocked) releaseAll();
+        inputBlocked = blocked;
+        invalidate();
+    }
+
     public boolean isOverlayHidden() {
         return overlayHidden;
     }
@@ -318,6 +327,19 @@ public class KenshiTouchOverlay extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
+        if (inputBlocked) {
+            float oldSize = text.getTextSize();
+            Paint.Align oldAlign = text.getTextAlign();
+            int oldColor = text.getColor();
+            text.setTextSize(13 * density);
+            text.setTextAlign(Paint.Align.CENTER);
+            text.setColor(withAlpha(BONE, 200));
+            canvas.drawText("Avvio in corso · i comandi si attivano al menu", getWidth() / 2f, getHeight() - 18 * density, text);
+            text.setTextSize(oldSize);
+            text.setTextAlign(oldAlign);
+            text.setColor(oldColor);
+            return;
+        }
         float cut = 7 * density * scale;
         float inset = 2.5f * density * scale;
         RectF inner = new RectF();
@@ -435,6 +457,7 @@ public class KenshiTouchOverlay extends View {
     @SuppressLint("ClickableViewAccessibility")
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (inputBlocked) return true;
         int action = event.getActionMasked();
         int index = event.getActionIndex();
         int pid = event.getPointerId(index);

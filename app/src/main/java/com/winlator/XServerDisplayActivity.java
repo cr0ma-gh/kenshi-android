@@ -132,7 +132,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private boolean glPausedForBackground = false;
     private boolean logNextTouch = false;
     private com.winlator.kenshi.KenshiBackgroundGuard backgroundGuard;
-    private volatile boolean frozenAtTitleScreen = false;
     private volatile boolean inForeground = false;
     private SharedPreferences preferences;
     private final WinHandler winHandler = new WinHandler(this);
@@ -338,11 +337,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         logNextTouch = true;
         inForeground = true;
         if (environment != null) {
-            if (backgroundGuard != null) backgroundGuard.stop();
-            if (frozenAtTitleScreen) {
-                frozenAtTitleScreen = false;
-                com.winlator.kenshi.KenshiDiagnostics.event("game unfrozen, the title screen is built now");
-            }
             if (glPausedForBackground) xServerView.onResume();
             glPausedForBackground = false;
             environment.onResume();
@@ -355,6 +349,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         com.winlator.kenshi.KenshiDiagnostics.event("app paused (background), keep-alive service: " + ForegroundService.isSessionActive());
         ForegroundService.onPauseSession(this);
         inForeground = false;
+        if (kenshiOverlay != null) kenshiOverlay.releaseAll();
         super.onPause();
         if (environment != null && !isInPictureInPictureMode()) {
             // Kenshi: optionally keep Wine running in the background (only the drawing stops),
@@ -368,14 +363,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             // when the game keeps running, the GL view is left alone: Android takes the surface
             // away and gives it back, but the GL thread and its textures stay as they are
             glPausedForBackground = !keepRunning;
-            if (keepRunning && backgroundGuard != null) {
-                final XEnvironment env = environment;
-                backgroundGuard.start(() -> {
-                    if (inForeground) return;
-                    frozenAtTitleScreen = true;
-                    env.onPause();
-                });
-            }
         }
     }
 
@@ -700,6 +687,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 }
             });
             rootView.addView(kenshiOverlay);
+            // no touch input to the game until Kenshi's title screen is up (see KenshiBackgroundGuard)
+            kenshiOverlay.setInputBlocked(true);
+            final KenshiTouchOverlay overlay = kenshiOverlay;
+            if (backgroundGuard != null) backgroundGuard.watch(() -> runOnUiThread(() -> overlay.setInputBlocked(false)));
+            else overlay.setInputBlocked(false);
         }
 
         if (container != null && container.getHUDMode() != FrameRating.Mode.DISABLED.ordinal()) {
