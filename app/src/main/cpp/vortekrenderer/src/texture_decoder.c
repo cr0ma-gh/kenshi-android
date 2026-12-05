@@ -73,6 +73,100 @@ static void getBCInfo(VkFormat format, int* bcN, int* blockSize, bool* isNoAlpha
     }
 }
 
+// ---- compact decoded formats ----
+// BC1 is 4 bits per pixel and BC4/BC5 hold one/two channels: decoding them all to 32-bit BGRA
+// wastes 2-4x the memory (on a phone, RAM). They are decoded to 16-bit A1R5G5B5 (BC1: 5:6:5
+// endpoints, 1-bit alpha), R8 and R8G8 instead, when the device can sample those formats.
+#define COMPACT_A1R5G5B5 (1 << 0)
+#define COMPACT_R8_UNORM (1 << 1)
+#define COMPACT_R8_SNORM (1 << 2)
+#define COMPACT_R8G8_UNORM (1 << 3)
+#define COMPACT_R8G8_SNORM (1 << 4)
+
+static uint32_t getCompactFormats(VkPhysicalDevice physicalDevice) {
+    static const VkFormat formats[] = {VK_FORMAT_A1R5G5B5_UNORM_PACK16, VK_FORMAT_R8_UNORM, VK_FORMAT_R8_SNORM, VK_FORMAT_R8G8_UNORM, VK_FORMAT_R8G8_SNORM};
+    const VkFormatFeatureFlags required = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+    uint32_t result = 0;
+    for (int i = 0; i < 5; i++) {
+        VkFormatProperties properties = {0};
+        vulkanWrapper.vkGetPhysicalDeviceFormatProperties(physicalDevice, formats[i], &properties);
+        if ((properties.optimalTilingFeatures & required) == required) result |= (1 << i);
+    }
+    return result;
+}
+
+VkFormat TextureDecoder_getDecodedFormat(TextureDecoder* textureDecoder, VkFormat format) {
+    uint32_t compact = textureDecoder ? textureDecoder->compactFormats : 0;
+    switch (format) {
+        // UNORM and SRGB views of one image must share a format size: both get A1R5G5B5
+        // (the decoded BGRA path has no sRGB either)
+        case VK_FORMAT_BC1_RGB_UNORM_BLOCK:
+        case VK_FORMAT_BC1_RGB_SRGB_BLOCK:
+        case VK_FORMAT_BC1_RGBA_UNORM_BLOCK:
+        case VK_FORMAT_BC1_RGBA_SRGB_BLOCK:
+            if (compact & COMPACT_A1R5G5B5) return VK_FORMAT_A1R5G5B5_UNORM_PACK16;
+            break;
+        case VK_FORMAT_BC4_UNORM_BLOCK:
+            if ((compact & COMPACT_R8_UNORM) && (compact & COMPACT_R8_SNORM)) return VK_FORMAT_R8_UNORM;
+            break;
+        case VK_FORMAT_BC4_SNORM_BLOCK:
+            if ((compact & COMPACT_R8_UNORM) && (compact & COMPACT_R8_SNORM)) return VK_FORMAT_R8_SNORM;
+            break;
+        case VK_FORMAT_BC5_UNORM_BLOCK:
+            if ((compact & COMPACT_R8G8_UNORM) && (compact & COMPACT_R8G8_SNORM)) return VK_FORMAT_R8G8_UNORM;
+            break;
+        case VK_FORMAT_BC5_SNORM_BLOCK:
+            if ((compact & COMPACT_R8G8_UNORM) && (compact & COMPACT_R8G8_SNORM)) return VK_FORMAT_R8G8_SNORM;
+            break;
+        default:
+            break;
+    }
+    return DECOMPRESSED_FORMAT;
+}
+
+static int getDecodedPixelSize(VkFormat decodedFormat) {
+    switch (decodedFormat) {
+        case VK_FORMAT_A1R5G5B5_UNORM_PACK16:
+        case VK_FORMAT_R8G8_UNORM:
+        case VK_FORMAT_R8G8_SNORM:
+            return 2;
+        case VK_FORMAT_R8_UNORM:
+        case VK_FORMAT_R8_SNORM:
+            return 1;
+        default:
+            return 4;
+    }
+}
+
+/** Packs decoded BGRA8 pixels (in place) into decodedFormat; returns the packed size. */
+static size_t packDecodedPixels(uint8_t* data, size_t pixelCount, VkFormat decodedFormat) {
+    switch (decodedFormat) {
+        case VK_FORMAT_A1R5G5B5_UNORM_PACK16: {
+            uint16_t* dst = (uint16_t*)data;
+            for (size_t i = 0; i < pixelCount; i++) {
+                const uint8_t* p = data + i * 4; // B, G, R, A
+                dst[i] = (uint16_t)(((p[3] >= 128) << 15) | ((p[2] >> 3) << 10) | ((p[1] >> 3) << 5) | (p[0] >> 3));
+            }
+            return pixelCount * 2;
+        }
+        case VK_FORMAT_R8_UNORM:
+        case VK_FORMAT_R8_SNORM:
+            // the decoder writes the channel to byte 0 of each pixel
+            for (size_t i = 0; i < pixelCount; i++) data[i] = data[i * 4];
+            return pixelCount;
+        case VK_FORMAT_R8G8_UNORM:
+        case VK_FORMAT_R8G8_SNORM:
+            for (size_t i = 0; i < pixelCount; i++) {
+                uint8_t r = data[i * 4], g = data[i * 4 + 1];
+                data[i * 2] = r;
+                data[i * 2 + 1] = g;
+            }
+            return pixelCount * 2;
+        default:
+            return pixelCount * 4;
+    }
+}
+
 static void internalDestroyImage(VkDevice device, TextureDecoder_Image* targetImage) {
     if (targetImage->image) vulkanWrapper.vkDestroyImage(device, targetImage->image, NULL);
     MEMFREE(targetImage);
@@ -278,6 +372,7 @@ TextureDecoder* TextureDecoder_create(VkContext* context, VkPhysicalDevice physi
     textureDecoder->threadPool = ThreadPool_init(DECODE_THREAD_POOL_NUM_THREADS);
 
     createCopyCommandBuffer(textureDecoder, context->graphicsQueueIndex);
+    textureDecoder->compactFormats = getCompactFormats(physicalDevice);
     if (context->driverID == VK_DRIVER_ID_SAMSUNG_PROPRIETARY) textureDecoder->deviceSupportedFormats = getDeviceSupportedFormats(physicalDevice);
     return textureDecoder;
 }
@@ -401,7 +496,8 @@ void TextureDecoder_decodeAll(TextureDecoder* textureDecoder) {
             if (hash > 0) writeImageToCache(textureDecoder, dstImage, hash, decoded);
         }
 
-        memcpy((char*)textureDecoder->decompressedData + offset, decoded, (size_t)width * height * 4);
+        size_t decodedSize = packDecodedPixels(decoded, (size_t)width * height, TextureDecoder_getDecodedFormat(textureDecoder, dstImage->format));
+        memcpy((char*)textureDecoder->decompressedData + offset, decoded, decodedSize);
 
         if (!recording) {
             beginCopyBatch(textureDecoder);
@@ -486,14 +582,15 @@ VkResult TextureDecoder_createImage(TextureDecoder* textureDecoder, VkImageCreat
     newImage->width = imageInfo->extent.width;
     newImage->height = imageInfo->extent.height;
 
-    imageInfo->format = DECOMPRESSED_FORMAT;
+    VkFormat decodedFormat = TextureDecoder_getDecodedFormat(textureDecoder, imageInfo->format);
+    imageInfo->format = decodedFormat;
     imageInfo->flags &= ~VK_IMAGE_CREATE_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT;
 
     VkImageFormatListCreateInfo* formatListInfo = findNextVkStructure(imageInfo->pNext, VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO);
     if (formatListInfo && formatListInfo->pViewFormats) {
         formatListInfo->viewFormatCount = 1;
         VkFormat* viewFormats = (VkFormat*)formatListInfo->pViewFormats;
-        viewFormats[0] = DECOMPRESSED_FORMAT;
+        viewFormats[0] = decodedFormat;
     }
 
     VkImage image;

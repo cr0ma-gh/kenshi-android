@@ -30,6 +30,8 @@ typedef struct TextureDecoder {
     short imageCacheSize;
     ThreadPool* threadPool;
     uint32_t deviceSupportedFormats;
+    // smaller decoded formats the device can sample (bit per COMPACT_* below)
+    uint32_t compactFormats;
 
     VkDevice device;
     VkQueue queue;
@@ -62,6 +64,7 @@ extern VkResult TextureDecoder_createImage(TextureDecoder* textureDecoder, VkIma
 extern void TextureDecoder_destroyImage(TextureDecoder* textureDecoder, VkImage image);
 extern void TextureDecoder_addBoundBuffer(TextureDecoder* textureDecoder, ResourceMemory* resourceMemory, VkBuffer buffer, VkDeviceSize memoryOffset);
 extern void TextureDecoder_removeBoundBuffer(TextureDecoder* textureDecoder, VkBuffer buffer);
+extern VkFormat TextureDecoder_getDecodedFormat(TextureDecoder* textureDecoder, VkFormat format);
 extern bool TextureDecoder_isFormatSupported(TextureDecoder* textureDecoder, VkFormat format);
 extern bool isCompressedFormat(VkFormat format);
 extern VkResult getCompressedImageFormatProperties(VkFormat format, VkImageFormatProperties* pImageFormatProperties);

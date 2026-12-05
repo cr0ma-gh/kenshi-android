@@ -840,7 +840,7 @@ void vt_handle_vkCreateImageView(VkContext* context) {
     VkDevice device = VkObject_fromId(deviceId);
 
     if (context->textureDecoder && TextureDecoder_isFormatSupported(context->textureDecoder, createInfo.format)) {
-        createInfo.format = DECOMPRESSED_FORMAT;
+        createInfo.format = TextureDecoder_getDecodedFormat(context->textureDecoder, createInfo.format);
     }
 
     VkImageView view;
