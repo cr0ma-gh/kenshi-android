@@ -49,7 +49,7 @@ public class KenshiActivity extends AppCompatActivity {
 
     private TextView tvDir, tvStatus, tvBigCores;
     private Spinner sResolution, sRenderer, sDXVK, sFps, sHud, sBox64, sAudio;
-    private Switch swForceFullscreen, swPatchCfg, swBigCores, swDynaCache, swShowOverlay, swDebugLog, swCopyData, swKeepInBackground, swRunInBackground;
+    private Switch swForceFullscreen, swPatchCfg, swBigCores, swDynaCache, swShowOverlay, swDebugLog, swCopyData, swKeepInBackground, swRunInBackground, swMuteInBackground;
     private SeekBar sbOpacity, sbScale, sbCameraSensitivity;
     private Switch swInvertCameraY;
     private EditText etExtraEnv;
@@ -238,7 +238,12 @@ public class KenshiActivity extends AppCompatActivity {
         swShowOverlay = findViewById(R.id.SWShowOverlay);
         swKeepInBackground = findViewById(R.id.SWKeepInBackground);
         swRunInBackground = findViewById(R.id.SWRunInBackground);
-        swKeepInBackground.setOnCheckedChangeListener((b, checked) -> swRunInBackground.setEnabled(checked));
+        swMuteInBackground = findViewById(R.id.SWMuteInBackground);
+        swKeepInBackground.setOnCheckedChangeListener((b, checked) -> {
+            swRunInBackground.setEnabled(checked);
+            swMuteInBackground.setEnabled(checked && swRunInBackground.isChecked());
+        });
+        swRunInBackground.setOnCheckedChangeListener((b, checked) -> swMuteInBackground.setEnabled(checked && swKeepInBackground.isChecked()));
         swDebugLog = findViewById(R.id.SWDebugLog);
         swCopyData = findViewById(R.id.SWCopyData);
         sbOpacity = findViewById(R.id.SBOpacity);
@@ -290,6 +295,8 @@ public class KenshiActivity extends AppCompatActivity {
         swKeepInBackground.setChecked(settings.isKeepInBackground());
         swRunInBackground.setChecked(settings.isRunInBackground());
         swRunInBackground.setEnabled(settings.isKeepInBackground());
+        swMuteInBackground.setChecked(settings.isMuteInBackground());
+        swMuteInBackground.setEnabled(settings.isKeepInBackground() && settings.isRunInBackground());
         swDebugLog.setChecked(settings.isDebugLog());
         swCopyData.setChecked(settings.isCopyData());
         sbOpacity.setProgress((int)(settings.getOverlayOpacity() * 100) - 10);
@@ -315,6 +322,7 @@ public class KenshiActivity extends AppCompatActivity {
         settings.setShowOverlay(swShowOverlay.isChecked());
         settings.setKeepInBackground(swKeepInBackground.isChecked());
         settings.setRunInBackground(swRunInBackground.isChecked());
+        settings.setMuteInBackground(swMuteInBackground.isChecked());
         settings.setDebugLog(swDebugLog.isChecked());
         settings.setCopyData(swCopyData.isChecked());
         settings.setOverlayOpacity((sbOpacity.getProgress() + 10) / 100f);

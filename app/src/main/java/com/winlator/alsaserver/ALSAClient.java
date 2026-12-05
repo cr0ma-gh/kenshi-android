@@ -37,6 +37,13 @@ public class ALSAClient {
     private ByteBuffer auxBuffer;
     protected final Options options;
     private static short framesPerBuffer = 256;
+    // muted by the app (e.g. while it is in background): applied by every track on its next write
+    private static volatile boolean muted = false;
+    private boolean appliedMuted = false;
+
+    public static void setMuted(boolean muted) {
+        ALSAClient.muted = muted;
+    }
 
     public static class Options {
         public short latencyMillis = AudioDriverConfigDialog.DEFAULT_LATENCY_MILLIS;
@@ -122,7 +129,9 @@ public class ALSAClient {
             .build();
 
         bufferCapacity = audioTrack.getBufferCapacityInFrames();
-        if (options.volume != 1.0f) audioTrack.setVolume(options.volume);
+        appliedMuted = muted;
+        if (muted) audioTrack.setVolume(0);
+        else if (options.volume != 1.0f) audioTrack.setVolume(options.volume);
         audioTrack.play();
     }
 
@@ -156,6 +165,10 @@ public class ALSAClient {
         }
 
         if (audioTrack != null) {
+            if (appliedMuted != muted) {
+                appliedMuted = muted;
+                audioTrack.setVolume(muted ? 0 : options.volume);
+            }
             int bytesWritten;
             data.position(0);
 

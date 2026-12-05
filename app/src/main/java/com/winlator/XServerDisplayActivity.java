@@ -336,6 +336,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         com.winlator.kenshi.KenshiDiagnostics.event("app resumed (foreground)");
         logNextTouch = true;
         inForeground = true;
+        com.winlator.alsaserver.ALSAClient.setMuted(false);
         if (environment != null) {
             if (glPausedForBackground) xServerView.onResume();
             glPausedForBackground = false;
@@ -356,6 +357,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             // so a save can load while the user does something else
             boolean keepRunning = kenshiSettings != null && kenshiSettings.isKeepInBackground() && kenshiSettings.isRunInBackground();
             com.winlator.kenshi.KenshiDiagnostics.event(keepRunning ? "game keeps running in background" : "game paused in background");
+            if (keepRunning && kenshiSettings.isMuteInBackground()) com.winlator.alsaserver.ALSAClient.setMuted(true);
             if (!keepRunning) {
                 environment.onPause();
                 xServerView.onPause();

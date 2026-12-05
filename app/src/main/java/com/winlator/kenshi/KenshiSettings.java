@@ -90,6 +90,8 @@ public class KenshiSettings {
     /** Keep the game running (not paused) in the background, e.g. to let it load. */
     public boolean isRunInBackground() { return bool("run_in_background", true); }
     public void setRunInBackground(boolean v) { put("run_in_background", v); }
+    public boolean isMuteInBackground() { return bool("mute_in_background", true); }
+    public void setMuteInBackground(boolean v) { put("mute_in_background", v); }
 
     public float getCameraSensitivity() { return prefs.getFloat("camera_sensitivity", 1.0f); }
     public void setCameraSensitivity(float v) { prefs.edit().putFloat("camera_sensitivity", v).apply(); }
