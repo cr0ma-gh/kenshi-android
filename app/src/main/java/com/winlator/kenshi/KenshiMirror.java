@@ -404,16 +404,34 @@ public abstract class KenshiMirror {
      * live in private storage: copy them to Documents/Kenshi/game_files so they can be read.
      * Returns the number of exported files.
      */
+    /**
+     * Copies the game's own logs and crash reports (kenshi.log, Ogre.log, crash dumps...) from
+     * the private mirror to Documents/Kenshi/game_files, also from subfolders (not data/mods/save).
+     */
     public static int exportGameFiles(Context context) {
-        File mirror = getMirrorDir(context);
-        File[] files = mirror.listFiles();
-        if (files == null) return 0;
         File out = new File(getLogsDir(), "game_files");
+        return exportGameFiles(getMirrorDir(context), out, 0);
+    }
+
+    private static final String[] EXPORT_SKIP_DIRS = {"data", "mods", "save", "saves", "data.casefold"};
+
+    private static int exportGameFiles(File dir, File out, int depth) {
+        File[] files = dir.listFiles();
+        if (files == null) return 0;
         int count = 0;
+        long recent = System.currentTimeMillis() - 7L * 24 * 3600 * 1000;
         for (File f : files) {
-            if (Files.isSymbolicLink(f.toPath()) || !f.isFile() || isBinary(f) || f.getName().startsWith(".")) continue;
+            if (Files.isSymbolicLink(f.toPath()) || f.getName().startsWith(".")) continue;
             String n = f.getName().toLowerCase(Locale.ENGLISH);
-            if (!(n.endsWith(".log") || n.endsWith(".txt") || n.endsWith(".dmp") || n.endsWith(".cfg") || n.endsWith(".ini"))) continue;
+            if (f.isDirectory()) {
+                boolean skip = depth >= 2;
+                for (String d : EXPORT_SKIP_DIRS) if (n.equals(d)) skip = true;
+                if (!skip) count += exportGameFiles(f, new File(out, f.getName()), depth + 1);
+                continue;
+            }
+            if (!f.isFile() || isBinary(f) || f.length() > 32L * 1024 * 1024) continue;
+            boolean wanted = n.endsWith(".log") || n.endsWith(".txt") || n.endsWith(".dmp") || n.endsWith(".mdmp") || n.endsWith(".cfg") || n.endsWith(".ini");
+            if (!wanted || (depth > 0 && f.lastModified() < recent)) continue;
             try {
                 if (!out.isDirectory()) out.mkdirs();
                 Files.copy(f.toPath(), new File(out, f.getName()).toPath(), StandardCopyOption.REPLACE_EXISTING);
