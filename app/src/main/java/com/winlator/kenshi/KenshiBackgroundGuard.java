@@ -14,7 +14,7 @@ import java.util.Locale;
  */
 public class KenshiBackgroundGuard {
     public interface Callback {
-        void onTitleScreenComing();
+        void onInputAllowed(boolean allowed);
     }
 
     private static final String[] SKIP_DIRS = {"data", "data.casefold", "mods", "save", "saves"};
@@ -41,24 +41,33 @@ public class KenshiBackgroundGuard {
             File log = null;
             long begin = System.currentTimeMillis();
             String reason = null;
+            boolean locked = false;
             while (!Thread.currentThread().isInterrupted()) {
                 if (log == null || !log.isFile()) log = findLog(gameDir, 0);
                 // a log older than this session is the previous run's: ignore it
                 if (log != null && log.lastModified() >= sessionStart - 2000) {
                     String text = read(log);
                     if (text.contains("Starting Title Screen")) { reason = "title screen reached"; break; }
+                    // Kenshi's own launcher (and the Steam message box before it) need the mouse;
+                    // from "Launching game" to the title screen, input is held back
+                    if (!locked && text.contains("Launching game")) {
+                        locked = true;
+                        KenshiDiagnostics.event("Kenshi launcher done: touch input held back until the title screen");
+                        callback.onInputAllowed(false);
+                    }
                 }
                 long elapsed = System.currentTimeMillis() - begin;
                 if (log == null && elapsed > 30000) { reason = "kenshi_info.log not found, giving up"; break; }
                 if (elapsed > 240000) { reason = "title screen not seen after 4 minutes, giving up"; break; }
                 try {
-                    Thread.sleep(150);
+                    Thread.sleep(100);
                 }
                 catch (InterruptedException e) {
                     return;
                 }
             }
             if (reason == null) return;
+            if (!locked) callback.onInputAllowed(false);
             // the line is written a moment before the title screen is actually built
             try {
                 Thread.sleep(3000);
@@ -68,7 +77,7 @@ public class KenshiBackgroundGuard {
             }
             titleScreenReached = true;
             KenshiDiagnostics.event(reason + ": touch input to the game enabled");
-            callback.onTitleScreenComing();
+            callback.onInputAllowed(true);
         }, "KenshiTitleWatcher");
         thread.setDaemon(true);
         thread.start();

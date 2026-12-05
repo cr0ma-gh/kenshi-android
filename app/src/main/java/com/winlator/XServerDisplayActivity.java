@@ -687,11 +687,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 }
             });
             rootView.addView(kenshiOverlay);
-            // no touch input to the game until Kenshi's title screen is up (see KenshiBackgroundGuard)
-            kenshiOverlay.setInputBlocked(true);
+            // touch input is held back from Kenshi's launcher until the title screen is up (see KenshiBackgroundGuard)
             final KenshiTouchOverlay overlay = kenshiOverlay;
-            if (backgroundGuard != null) backgroundGuard.watch(() -> runOnUiThread(() -> overlay.setInputBlocked(false)));
-            else overlay.setInputBlocked(false);
+            if (backgroundGuard != null) backgroundGuard.watch((allowed) -> runOnUiThread(() -> overlay.setInputBlocked(!allowed)));
         }
 
         if (container != null && container.getHUDMode() != FrameRating.Mode.DISABLED.ordinal()) {
