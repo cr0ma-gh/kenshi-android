@@ -155,7 +155,8 @@
                         android:textSize="12sp" />
                 </LinearLayout>
                 <LinearLayout android:id="@+id/PanelMaintenance" style="@style/KenshiCard" android:visibility="gone">
-                    <Switch android:id="@+id/SWKeepInBackground" style="@style/KenshiSwitch" android:text="Mantieni il gioco in background (messo in pausa, con notifica): puoi uscire dall'app e tornare senza perdere la partita" />
+                    <Switch android:id="@+id/SWKeepInBackground" style="@style/KenshiSwitch" android:text="Mantieni il gioco in background (con notifica): puoi uscire dall'app e tornare senza perdere la partita" />
+                    <Switch android:id="@+id/SWRunInBackground" style="@style/KenshiSwitch" android:text="Continua a farlo girare in background (es. lascialo caricare mentre fai altro). Spento: il gioco va in pausa e non consuma batteria" />
                     <Switch android:id="@+id/SWDebugLog" style="@style/KenshiSwitch" android:text="Log di debug (Wine, Box64, DXVK, logcat → Documenti/Kenshi). Rallenta: usalo solo per diagnosi" />
                     <Button android:id="@+id/BTRecopyData" style="@style/KenshiButton" android:layout_width="match_parent" android:text="Riallinea i dati copiati (dopo un aggiornamento del gioco)" />
                     <Button android:id="@+id/BTRestoreCfg" style="@style/KenshiButton" android:layout_width="match_parent" android:text="Ripristina kenshi.cfg originale" />

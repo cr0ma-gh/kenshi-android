@@ -352,7 +352,7 @@
     <string name="renderer">Renderer</string>
     <string name="default_no_override">Default (No override)</string>
     <string name="fgs_notification_channel_desc">Keeps Winlator running in the background so a wine session is not interrupted by Android\'s background process management.</string>
-    <string name="fgs_notification_content_container_background">A container session is running in the background</string>
+    <string name="fgs_notification_content_container_background">Kenshi è in background · tocca per tornare al gioco</string>
     <string name="fgs_notification_content_container_foreground">There is a container session running</string>
     <string name="fgs_notification_content_else">Winlator is running in the background</string>
     <string name="save_mem_on_run_from_steam">Save memory on run from Steam</string>

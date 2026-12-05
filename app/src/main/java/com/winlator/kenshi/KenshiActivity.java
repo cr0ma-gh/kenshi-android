@@ -49,7 +49,7 @@ public class KenshiActivity extends AppCompatActivity {
 
     private TextView tvDir, tvStatus, tvBigCores;
     private Spinner sResolution, sRenderer, sDXVK, sFps, sHud, sBox64, sAudio;
-    private Switch swForceFullscreen, swPatchCfg, swBigCores, swDynaCache, swShowOverlay, swDebugLog, swCopyData, swKeepInBackground;
+    private Switch swForceFullscreen, swPatchCfg, swBigCores, swDynaCache, swShowOverlay, swDebugLog, swCopyData, swKeepInBackground, swRunInBackground;
     private SeekBar sbOpacity, sbScale, sbCameraSensitivity;
     private Switch swInvertCameraY;
     private EditText etExtraEnv;
@@ -237,6 +237,8 @@ public class KenshiActivity extends AppCompatActivity {
         swDynaCache = findViewById(R.id.SWDynaCache);
         swShowOverlay = findViewById(R.id.SWShowOverlay);
         swKeepInBackground = findViewById(R.id.SWKeepInBackground);
+        swRunInBackground = findViewById(R.id.SWRunInBackground);
+        swKeepInBackground.setOnCheckedChangeListener((b, checked) -> swRunInBackground.setEnabled(checked));
         swDebugLog = findViewById(R.id.SWDebugLog);
         swCopyData = findViewById(R.id.SWCopyData);
         sbOpacity = findViewById(R.id.SBOpacity);
@@ -286,6 +288,8 @@ public class KenshiActivity extends AppCompatActivity {
         swDynaCache.setChecked(settings.isDynaCache());
         swShowOverlay.setChecked(settings.isShowOverlay());
         swKeepInBackground.setChecked(settings.isKeepInBackground());
+        swRunInBackground.setChecked(settings.isRunInBackground());
+        swRunInBackground.setEnabled(settings.isKeepInBackground());
         swDebugLog.setChecked(settings.isDebugLog());
         swCopyData.setChecked(settings.isCopyData());
         sbOpacity.setProgress((int)(settings.getOverlayOpacity() * 100) - 10);
@@ -310,6 +314,7 @@ public class KenshiActivity extends AppCompatActivity {
         settings.setDynaCache(swDynaCache.isChecked());
         settings.setShowOverlay(swShowOverlay.isChecked());
         settings.setKeepInBackground(swKeepInBackground.isChecked());
+        settings.setRunInBackground(swRunInBackground.isChecked());
         settings.setDebugLog(swDebugLog.isChecked());
         settings.setCopyData(swCopyData.isChecked());
         settings.setOverlayOpacity((sbOpacity.getProgress() + 10) / 100f);

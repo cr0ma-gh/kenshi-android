@@ -341,7 +341,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         ForegroundService.onPauseSession(this);
         super.onPause();
         if (environment != null && !isInPictureInPictureMode()) {
-            environment.onPause();
+            // Kenshi: optionally keep Wine running in the background (only the drawing stops),
+            // so a save can load while the user does something else
+            boolean keepRunning = kenshiSettings != null && kenshiSettings.isKeepInBackground() && kenshiSettings.isRunInBackground();
+            if (!keepRunning) environment.onPause();
+            com.winlator.kenshi.KenshiDiagnostics.event(keepRunning ? "game keeps running in background" : "game paused in background");
             xServerView.onPause();
         }
     }
