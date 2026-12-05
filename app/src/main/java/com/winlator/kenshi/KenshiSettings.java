@@ -90,6 +90,8 @@ public class KenshiSettings {
     /** Keep the game running (not paused) in the background, e.g. to let it load. */
     public boolean isRunInBackground() { return bool("run_in_background", true); }
     public void setRunInBackground(boolean v) { put("run_in_background", v); }
+    public boolean isAutoPip() { return bool("auto_pip", false); }
+    public void setAutoPip(boolean v) { put("auto_pip", v); }
     public boolean isMuteInBackground() { return bool("mute_in_background", true); }
     public void setMuteInBackground(boolean v) { put("mute_in_background", v); }
 

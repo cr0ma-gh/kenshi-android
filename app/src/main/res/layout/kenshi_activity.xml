@@ -158,6 +158,7 @@
                     <Switch android:id="@+id/SWKeepInBackground" style="@style/KenshiSwitch" android:text="Mantieni il gioco in background (con notifica): puoi uscire dall'app e tornare senza perdere la partita" />
                     <Switch android:id="@+id/SWRunInBackground" style="@style/KenshiSwitch" android:text="Continua a farlo girare in background (es. lascialo caricare mentre fai altro). Spento: il gioco va in pausa e non consuma batteria" />
                     <Switch android:id="@+id/SWMuteInBackground" style="@style/KenshiSwitch" android:text="Muta l'audio mentre il gioco gira in background (driver audio ALSA)" />
+                    <Switch android:id="@+id/SWAutoPip" style="@style/KenshiSwitch" android:text="Finestra mobile (PiP) quando esci con Home: il gioco resta visibile in piccolo sopra le altre app. Sempre disponibile anche dal menu ☰" />
                     <Switch android:id="@+id/SWDebugLog" style="@style/KenshiSwitch" android:text="Log di debug (Wine, Box64, DXVK, logcat → Documenti/Kenshi). Rallenta: usalo solo per diagnosi" />
                     <Button android:id="@+id/BTRecopyData" style="@style/KenshiButton" android:layout_width="match_parent" android:text="Riallinea i dati copiati (dopo un aggiornamento del gioco)" />
                     <Button android:id="@+id/BTRestoreCfg" style="@style/KenshiButton" android:layout_width="match_parent" android:text="Ripristina kenshi.cfg originale" />

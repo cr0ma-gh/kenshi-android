@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.Menu;
@@ -130,6 +131,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private EnvVars overrideEnvVars;
     private ClipboardManager clipboardManager;
     private boolean glPausedForBackground = false;
+    // the background policy (pause or keep running, mute) was applied for this trip to the background
+    private boolean backgroundApplied = false;
     private boolean logNextTouch = false;
     private com.winlator.kenshi.KenshiBackgroundGuard backgroundGuard;
     private volatile boolean inForeground = false;
@@ -182,7 +185,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             if (kenshiSettings.isDebugLog()) com.winlator.kenshi.KenshiDiagnostics.start(this);
             menu.findItem(R.id.menu_item_input_controls).setTitle("Overlay touch on/off");
             menu.findItem(R.id.menu_item_magnifier).setVisible(false);
-            menu.findItem(R.id.menu_item_pip_mode).setVisible(false);
         }
 
         if (!isGenerateWineprefix()) {
@@ -337,6 +339,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         logNextTouch = true;
         inForeground = true;
         com.winlator.alsaserver.ALSAClient.setMuted(false);
+        backgroundApplied = false;
         if (environment != null) {
             if (glPausedForBackground) xServerView.onResume();
             glPausedForBackground = false;
@@ -352,19 +355,66 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         inForeground = false;
         if (kenshiOverlay != null) kenshiOverlay.releaseAll();
         super.onPause();
-        if (environment != null && !isInPictureInPictureMode()) {
-            // Kenshi: optionally keep Wine running in the background (only the drawing stops),
-            // so a save can load while the user does something else
-            boolean keepRunning = kenshiSettings != null && kenshiSettings.isKeepInBackground() && kenshiSettings.isRunInBackground();
-            com.winlator.kenshi.KenshiDiagnostics.event(keepRunning ? "game keeps running in background" : "game paused in background");
-            if (keepRunning && kenshiSettings.isMuteInBackground()) com.winlator.alsaserver.ALSAClient.setMuted(true);
-            if (!keepRunning) {
-                environment.onPause();
-                xServerView.onPause();
-            }
-            // when the game keeps running, the GL view is left alone: Android takes the surface
-            // away and gives it back, but the GL thread and its textures stay as they are
-            glPausedForBackground = !keepRunning;
+        // in picture-in-picture the game stays visible: it keeps running, with sound
+        if (!isInPictureInPictureMode()) applyBackgroundPolicy();
+    }
+
+    private void applyBackgroundPolicy() {
+        if (environment == null || backgroundApplied) return;
+        backgroundApplied = true;
+        // Kenshi: optionally keep Wine running in the background (only the drawing stops),
+        // so a save can load while the user does something else
+        boolean keepRunning = kenshiSettings != null && kenshiSettings.isKeepInBackground() && kenshiSettings.isRunInBackground();
+        com.winlator.kenshi.KenshiDiagnostics.event(keepRunning ? "game keeps running in background" : "game paused in background");
+        if (keepRunning && kenshiSettings.isMuteInBackground()) com.winlator.alsaserver.ALSAClient.setMuted(true);
+        if (!keepRunning) {
+            environment.onPause();
+            xServerView.onPause();
+        }
+        // when the game keeps running, the GL view is left alone: Android takes the surface
+        // away and gives it back, but the GL thread and its textures stay as they are
+        glPausedForBackground = !keepRunning;
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        // the picture-in-picture window was closed: now the app is really in background
+        if (!isFinishing()) applyBackgroundPolicy();
+    }
+
+    @Override
+    public void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        // Home pressed: go to picture-in-picture instead (Android 12+ does it by itself, see updatePipParams)
+        if (kenshiSettings != null && kenshiSettings.isAutoPip() && Build.VERSION.SDK_INT < Build.VERSION_CODES.S && !isInPictureInPictureMode()) {
+            enterPip();
+        }
+    }
+
+    private PictureInPictureParams buildPipParams() {
+        PictureInPictureParams.Builder builder = new PictureInPictureParams.Builder();
+        if (xServer != null) builder.setAspectRatio(xServer.screenInfo.aspectRatio());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(kenshiSettings != null && kenshiSettings.isAutoPip());
+            builder.setSeamlessResizeEnabled(false);
+        }
+        return builder.build();
+    }
+
+    private void updatePipParams() {
+        try {
+            setPictureInPictureParams(buildPipParams());
+        }
+        catch (Exception e) {}
+    }
+
+    private void enterPip() {
+        try {
+            enterPictureInPictureMode(buildPipParams());
+        }
+        catch (Exception e) {
+            com.winlator.kenshi.KenshiDiagnostics.event("picture-in-picture not available: " + e);
         }
     }
 
@@ -372,6 +422,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
         ForegroundService.setPipMode(isInPictureInPictureMode);
+        com.winlator.kenshi.KenshiDiagnostics.event("picture-in-picture " + (isInPictureInPictureMode ? "on" : "off"));
+        // the touch controls make no sense in the small window
+        if (kenshiOverlay != null) {
+            kenshiOverlay.releaseAll();
+            kenshiOverlay.setVisibility(isInPictureInPictureMode ? View.GONE : View.VISIBLE);
+        }
     }
 
     @Override
@@ -453,10 +509,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 drawerLayout.closeDrawers();
                 break;
             case R.id.menu_item_pip_mode:
-                PictureInPictureParams pipParams = (new PictureInPictureParams.Builder())
-                    .setAspectRatio(screenInfo.aspectRatio())
-                    .build();
-                enterPictureInPictureMode(pipParams);
+                enterPip();
                 drawerLayout.closeDrawers();
                 break;
             case R.id.menu_item_logs:
@@ -689,6 +742,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 }
             });
             rootView.addView(kenshiOverlay);
+            updatePipParams();
             // touch input is held back from Kenshi's launcher until the title screen is up (see KenshiBackgroundGuard)
             final KenshiTouchOverlay overlay = kenshiOverlay;
             if (backgroundGuard != null) backgroundGuard.watch((allowed) -> runOnUiThread(() -> overlay.setInputBlocked(!allowed)));

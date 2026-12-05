@@ -49,7 +49,7 @@ public class KenshiActivity extends AppCompatActivity {
 
     private TextView tvDir, tvStatus, tvBigCores;
     private Spinner sResolution, sRenderer, sDXVK, sFps, sHud, sBox64, sAudio;
-    private Switch swForceFullscreen, swPatchCfg, swBigCores, swDynaCache, swShowOverlay, swDebugLog, swCopyData, swKeepInBackground, swRunInBackground, swMuteInBackground;
+    private Switch swForceFullscreen, swPatchCfg, swBigCores, swDynaCache, swShowOverlay, swDebugLog, swCopyData, swKeepInBackground, swRunInBackground, swMuteInBackground, swAutoPip;
     private SeekBar sbOpacity, sbScale, sbCameraSensitivity;
     private Switch swInvertCameraY;
     private EditText etExtraEnv;
@@ -239,6 +239,7 @@ public class KenshiActivity extends AppCompatActivity {
         swKeepInBackground = findViewById(R.id.SWKeepInBackground);
         swRunInBackground = findViewById(R.id.SWRunInBackground);
         swMuteInBackground = findViewById(R.id.SWMuteInBackground);
+        swAutoPip = findViewById(R.id.SWAutoPip);
         swKeepInBackground.setOnCheckedChangeListener((b, checked) -> {
             swRunInBackground.setEnabled(checked);
             swMuteInBackground.setEnabled(checked && swRunInBackground.isChecked());
@@ -296,6 +297,7 @@ public class KenshiActivity extends AppCompatActivity {
         swRunInBackground.setChecked(settings.isRunInBackground());
         swRunInBackground.setEnabled(settings.isKeepInBackground());
         swMuteInBackground.setChecked(settings.isMuteInBackground());
+        swAutoPip.setChecked(settings.isAutoPip());
         swMuteInBackground.setEnabled(settings.isKeepInBackground() && settings.isRunInBackground());
         swDebugLog.setChecked(settings.isDebugLog());
         swCopyData.setChecked(settings.isCopyData());
@@ -323,6 +325,7 @@ public class KenshiActivity extends AppCompatActivity {
         settings.setKeepInBackground(swKeepInBackground.isChecked());
         settings.setRunInBackground(swRunInBackground.isChecked());
         settings.setMuteInBackground(swMuteInBackground.isChecked());
+        settings.setAutoPip(swAutoPip.isChecked());
         settings.setDebugLog(swDebugLog.isChecked());
         settings.setCopyData(swCopyData.isChecked());
         settings.setOverlayOpacity((sbOpacity.getProgress() + 10) / 100f);
