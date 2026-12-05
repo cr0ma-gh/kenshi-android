@@ -129,6 +129,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private final EnvVars envVars = new EnvVars();
     private EnvVars overrideEnvVars;
     private ClipboardManager clipboardManager;
+    private boolean glPausedForBackground = false;
+    private boolean logNextTouch = false;
     private SharedPreferences preferences;
     private final WinHandler winHandler = new WinHandler(this);
     private float globalCursorSpeed = 1.0f;
@@ -311,6 +313,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        com.winlator.kenshi.KenshiDiagnostics.event("window focus " + (hasFocus ? "gained" : "lost"));
 
         if (hasFocus) {
             if (capturePointerOnExternalMouse) touchpadView.requestPointerCapture();
@@ -328,8 +331,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     public void onResume() {
         super.onResume();
         com.winlator.kenshi.KenshiDiagnostics.event("app resumed (foreground)");
+        logNextTouch = true;
         if (environment != null) {
-            xServerView.onResume();
+            if (glPausedForBackground) xServerView.onResume();
+            glPausedForBackground = false;
             environment.onResume();
         }
         ForegroundService.onResumeSession(this);
@@ -344,9 +349,14 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             // Kenshi: optionally keep Wine running in the background (only the drawing stops),
             // so a save can load while the user does something else
             boolean keepRunning = kenshiSettings != null && kenshiSettings.isKeepInBackground() && kenshiSettings.isRunInBackground();
-            if (!keepRunning) environment.onPause();
             com.winlator.kenshi.KenshiDiagnostics.event(keepRunning ? "game keeps running in background" : "game paused in background");
-            xServerView.onPause();
+            if (!keepRunning) {
+                environment.onPause();
+                xServerView.onPause();
+            }
+            // when the game keeps running, the GL view is left alone: Android takes the surface
+            // away and gives it back, but the GL thread and its textures stay as they are
+            glPausedForBackground = !keepRunning;
         }
     }
 
@@ -853,6 +863,15 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         dialog.setIcon(R.drawable.icon_help);
         dialog.findViewById(R.id.BTCancel).setVisibility(View.GONE);
         dialog.show();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (logNextTouch) {
+            logNextTouch = false;
+            com.winlator.kenshi.KenshiDiagnostics.event("first touch after resume: action " + event.getActionMasked() + " at " + (int)event.getX() + "," + (int)event.getY());
+        }
+        return super.dispatchTouchEvent(event);
     }
 
     @Override

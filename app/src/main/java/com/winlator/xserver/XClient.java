@@ -74,6 +74,21 @@ public class XClient extends ConnectedClient implements XResourceManager.OnResou
 
     public void freeResources() {
         try (XLock lock = xServer.lockAll()) {
+            // Kenshi diagnostics: which windows go away with this client (helps explain crashes)
+            StringBuilder sb = null;
+            for (XResource resource : resources) {
+                if (resource instanceof Window) {
+                    Window w = (Window)resource;
+                    String name = w.getName(), cls = w.getClassName();
+                    if (name.isEmpty() && cls.isEmpty()) continue;
+                    if (sb == null) sb = new StringBuilder();
+                    else if (sb.length() > 300) break;
+                    else sb.append(", ");
+                    sb.append('"').append(name).append("\" (").append(cls).append(") ").append(w.getWidth()).append('x').append(w.getHeight());
+                }
+            }
+            com.winlator.kenshi.KenshiDiagnostics.event("X client disconnected, " + resources.size() + " resources" + (sb != null ? ", windows: " + sb : ""));
+
             while (!resources.isEmpty()) {
                 XResource resource = resources.remove(resources.size()-1);
                 if (resource instanceof Window) {
