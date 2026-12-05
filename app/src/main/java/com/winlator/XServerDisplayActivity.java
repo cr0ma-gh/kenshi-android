@@ -131,6 +131,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private ClipboardManager clipboardManager;
     private boolean glPausedForBackground = false;
     private boolean logNextTouch = false;
+    private com.winlator.kenshi.KenshiBackgroundGuard backgroundGuard;
+    private volatile boolean frozenAtTitleScreen = false;
+    private volatile boolean inForeground = false;
     private SharedPreferences preferences;
     private final WinHandler winHandler = new WinHandler(this);
     private float globalCursorSpeed = 1.0f;
@@ -176,6 +179,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         kenshiMode = getIntent().getBooleanExtra("kenshi_mode", false);
         if (kenshiMode) {
             kenshiSettings = new KenshiSettings(this);
+            backgroundGuard = new com.winlator.kenshi.KenshiBackgroundGuard(this);
             if (kenshiSettings.isDebugLog()) com.winlator.kenshi.KenshiDiagnostics.start(this);
             menu.findItem(R.id.menu_item_input_controls).setTitle("Overlay touch on/off");
             menu.findItem(R.id.menu_item_magnifier).setVisible(false);
@@ -332,7 +336,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         super.onResume();
         com.winlator.kenshi.KenshiDiagnostics.event("app resumed (foreground)");
         logNextTouch = true;
+        inForeground = true;
         if (environment != null) {
+            if (backgroundGuard != null) backgroundGuard.stop();
+            if (frozenAtTitleScreen) {
+                frozenAtTitleScreen = false;
+                com.winlator.kenshi.KenshiDiagnostics.event("game unfrozen, the title screen is built now");
+            }
             if (glPausedForBackground) xServerView.onResume();
             glPausedForBackground = false;
             environment.onResume();
@@ -344,6 +354,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     public void onPause() {
         com.winlator.kenshi.KenshiDiagnostics.event("app paused (background), keep-alive service: " + ForegroundService.isSessionActive());
         ForegroundService.onPauseSession(this);
+        inForeground = false;
         super.onPause();
         if (environment != null && !isInPictureInPictureMode()) {
             // Kenshi: optionally keep Wine running in the background (only the drawing stops),
@@ -357,6 +368,14 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             // when the game keeps running, the GL view is left alone: Android takes the surface
             // away and gives it back, but the GL thread and its textures stay as they are
             glPausedForBackground = !keepRunning;
+            if (keepRunning && backgroundGuard != null) {
+                final XEnvironment env = environment;
+                backgroundGuard.start(() -> {
+                    if (inForeground) return;
+                    frozenAtTitleScreen = true;
+                    env.onPause();
+                });
+            }
         }
     }
 
